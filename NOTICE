@@ -1,0 +1,28 @@
+helium-bridge (hb)
+Copyright 2026 The helium-bridge authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+helium-bridge is an independent project. It is not affiliated with, endorsed by or supported by Helium,
+imput, or the authors of the software named below.
+
+This product includes software developed by others:
+
+1. The browse client in vendor/browse-core is derived from the command line of the Ardia browser
+   (https://github.com/ardia-browser/plugins, folder plugins/cli/ts, commit
+   bd99f13071b797561003d461d0278063314e2398), Copyright 2026 Mantra Patel, licensed under the Apache
+   License, Version 2.0 (vendor/browse-core/LICENSE).
+
+   Every file in vendor/browse-core has been modified by helium-bridge. The changes, applied by
+   scripts/patch-vendor.sh and by hand, are:
+     - the product and command names were replaced throughout (identifiers, environment variables, file
+       names, help and messages), so that the client presents itself as hb for Helium;
+     - telemetry, feedback reporting, the "star the repository" command and its prompt were disabled, and
+       links to the upstream project's sites were removed;
+     - help text describing the upstream browser's own versions and features was removed or rewritten;
+     - the tests, node_modules and dist folders were left out.
+   The agent skill references in skills/helium/references are derived from the same source, with the same
+   changes.
+
+2. axe-core (vendor/browse-core/vendor/axe.min.js), Copyright Deque Systems, Inc., licensed under the
+   Mozilla Public License, version 2.0 (vendor/browse-core/vendor/axe-core-LICENSE).

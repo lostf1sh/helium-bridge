@@ -221,7 +221,7 @@ export async function cmdSet(ctx: Ctx, argv: string[]): Promise<Result> {
       if (!["on", "off", "true", "false", "1", "0"].includes(raw)) throw new Usage("set lean on|off");
       const enabled = raw === "on" || raw === "true" || raw === "1";
       const { mode, active } = await setLeanMode(ctx.state, page, enabled, true);
-      if (enabled && mode === "unsupported") throw new BrowseError(`Lean mode isn't on: ${LEAN_UNSUPPORTED}; update Helium for its engine filter`, null, "lean_unsupported");
+      if (enabled && mode === "unsupported") throw new BrowseError(`Lean mode isn't on: ${LEAN_UNSUPPORTED}`, null, "lean_unsupported");
       const text = enabled ? "✓ Lean mode on (images, fonts and media blocked)" : active ? "✓ This session's lean lease released (another session still keeps lean mode on)" : "✓ Lean mode off";
       const payload: Record<string, unknown> = { lean: active, mode };
       if (!enabled && active) payload["heldByOtherSession"] = true;

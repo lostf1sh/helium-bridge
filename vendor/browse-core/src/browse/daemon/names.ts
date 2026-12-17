@@ -17,5 +17,5 @@ export const SKIPPED: Readonly<Record<string, string>> = {
   swipe: "iOS isn't supported",
   tap: "iOS isn't supported",
   device: "iOS isn't supported",
-  skills: "use `hb --skill` (or `hb skills get --full`) to print the skill, `hb skills install` to copy it",
+  skills: "use `hb skills get` to print the skill, `hb skills install` to copy it",
 };

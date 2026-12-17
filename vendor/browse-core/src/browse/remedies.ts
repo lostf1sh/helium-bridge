@@ -33,7 +33,7 @@ export const ERROR_CODES: Readonly<Record<string, CodeHelp>> = {
   outcome_unknown: { means: "the connection dropped mid-action; check the page before retrying", remedy: "hb browse snapshot -i" },
   outside_viewport: { means: "the element is outside the visible page", remedy: "hb browse screenshot --annotate" },
   page_busy: { means: "the page's script kept the tab busy", remedy: "hb browse screenshot" },
-  policy_refused: { means: "this Helium keeps the hb command away from a DevTools method; the message says whether Helium 0.2.49 or later allows it or Helium blocks it on purpose" },
+  policy_refused: { means: "Helium refused a DevTools method this command needs; the message names it and says why" },
   profile_busy: { means: "another command is saving or deleting that profile; try again when it's done" },
   ref_drifted: { means: "the ref now points at an element with another role or name, so nothing was done", remedy: "hb browse snapshot -i" },
   session_busy: { means: "another command holds the session", remedy: "hb browse session list" },

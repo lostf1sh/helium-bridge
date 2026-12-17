@@ -34,3 +34,7 @@ grep -rlIi "$(printf 'a')rdia" . 2>/dev/null | xargs perl -pi -e "
 " 2>/dev/null || true
 left=$(grep -rIi "$(printf 'a')rdia" . | grep -v -i "gu[a]rdian" | cut -d: -f1 | sort -u || true)
 [ -z "$left" ] || { echo "patch-vendor: still mentioned in:"; echo "$left"; }
+
+# 3. what the client says about itself (version limits and refusals that don't apply to Helium)
+python3 "$root/scripts/patch-help.py"
+

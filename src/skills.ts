@@ -113,3 +113,15 @@ export async function skills(args: string[]) {
     default: throw new HbError("hb skills [list|install [--agent ID]... [--force]|uninstall|get [file]|path]");
   }
 }
+
+// hb guide [script|repl|commands|flows]: the skill and its references, as the browse client's help names them.
+export function guide(args: string[]) {
+  const topic = args[0];
+  const file = topic === undefined ? "SKILL.md"
+    : topic === "script" || topic === "repl" ? "references/script.md"
+    : topic === "commands" ? "references/commands.md"
+    : topic === "flows" || topic === "flow" ? "references/flows.md"
+    : undefined;
+  if (!file) throw new HbError("hb guide [script|repl|commands|flows]");
+  process.stdout.write(FILES[file]);
+}

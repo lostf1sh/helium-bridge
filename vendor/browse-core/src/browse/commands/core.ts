@@ -99,8 +99,7 @@ async function showsContent(page: Page, loader: string): Promise<boolean> {
 
 export const AD_BLOCKER_NOTE =
   'If Helium\'s ad blocker stopped it (the tab shows uBlock Origin\'s "Page blocked" page, which names the blocked ' +
-  "host), `hb call sites.allowAds -p site=<that host>` trusts the site, where Helium offers that method " +
-  "(`hb methods` lists it); then open the page again";
+  "host), ask the user to trust the site in uBlock Origin; then open the page again";
 
 function failedNavigation(state: State, url: string, errorText: string): BrowseError {
   const host = hostnameOf(urlsplit(url).netloc) || url;

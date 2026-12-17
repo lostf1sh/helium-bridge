@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hb test page</title>
+<style>
+  body { font: 16px system-ui; margin: 24px; }
+  #menu .items { display: none; } #menu:hover .items { display: block; }
+  li[draggable] { padding: 4px; border: 1px solid #999; width: 120px; margin: 2px; }
+  #spacer { height: 1600px; }
+</style>
+</head>
+<body>
+<h1 id="title">Hello from hb</h1>
+<nav><a id="next" href="page2.html">Page two</a> <a href="data.json">Data</a></nav>
+
+<form id="form">
+  <label>Name <input id="name" name="name" required></label>
+  <label>Email <input id="email" name="email" type="email"></label>
+  <label>Password <input id="password" name="password" type="password"></label>
+  <label><input id="agree" name="agree" type="checkbox"> I agree</label>
+  <label>Color <select id="color" name="color"><option>red</option><option>green</option><option>blue</option></select></label>
+  <label>Notes <textarea id="notes" name="notes"></textarea></label>
+  <label>File <input id="file" name="file" type="file"></label>
+  <button id="submit" type="submit">Submit</button>
+</form>
+<pre id="result"></pre>
+
+<button id="alert" onclick="alert('an alert'); document.getElementById('result').textContent = 'alert closed'">Alert</button>
+<a id="dl" download="hello.txt" href="data:text/plain,hello%20download">Download</a>
+<div id="menu">Menu<div class="items"><button id="menu-item">Menu item</button></div></div>
+
+<ul id="list"><li draggable="true" id="a">Alpha</li><li draggable="true" id="b">Beta</li><li draggable="true" id="c">Gamma</li></ul>
+<table id="people"><thead><tr><th>Name</th><th>Age</th></tr></thead>
+<tbody><tr><td>Ada</td><td>36</td></tr><tr><td>Linus</td><td>54</td></tr></tbody></table>
+<iframe id="frame" src="page2.html" width="300" height="80"></iframe>
+<div id="spacer"></div>
+<p id="bottom">The bottom</p>
+
+<script>
+  document.getElementById("form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const out = Object.fromEntries([...f.entries()].map(([k, v]) => [k, v instanceof File ? v.name : v]));
+    document.getElementById("result").textContent = JSON.stringify(out);
+  });
+  localStorage.setItem("greeting", "hello");
+  document.cookie = "hb_test=1; path=/";
+  console.log("page loaded");
+  console.error("a test error");
+  fetch("data.json").then((r) => r.json()).then((d) => { window.loadedData = d; });
+</script>
+</body>
+</html>

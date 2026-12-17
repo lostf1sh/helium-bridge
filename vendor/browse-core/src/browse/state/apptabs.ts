@@ -796,7 +796,7 @@ export async function openProfileTab(state: AppTabState, profile: string): Promi
     }
     if (error instanceof ControlRefused) {
       if (error.code === "unreachable" || error.code === "not_connected") {
-        throw new BrowseError("--profile needs a running Helium with control enabled (not available over plain --port/--ws)", null, "policy_refused");
+        throw new BrowseError("--profile isn't available in Helium: hb opens tabs in the profile of the window it drives", null, "policy_refused");
       }
       if (error.code === "unknown_method") {
         throw new BrowseError("This Helium doesn't support opening tabs by profile yet; update Helium", null, "hb_too_old");

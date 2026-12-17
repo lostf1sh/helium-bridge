@@ -11,7 +11,7 @@ import { scripts } from "./scripts";
 import { on, hooksCmd } from "./hooks";
 import { history, report, bookmarks, downloads } from "./data";
 import { setup, doctor, uninstall } from "./setup";
-import { skills } from "./skills";
+import { skills, guide } from "./skills";
 
 const HELP = `hb: control Helium from the terminal
 
@@ -19,6 +19,7 @@ Pages (browse client: snapshot refs, click, fill, read, screenshots, flows...)
   hb browse <command> ...       hb browse --help for all of it
   hb repl [-e code | file.js]   persistent JS session over pages (page, tabs, snapshot...)
   hb notes [get|set|append|list|rm] [site] [text|-]   per-site notes (= hb browse notes)
+  hb guide [script|repl|commands|flows]   how to use all of it (the agent skill and its references)
 
 Tabs and windows
   hb tabs [--json]              list tabs: id, window (* = active), title, url
@@ -75,6 +76,7 @@ async function cli(args: string[]) {
     case "doctor": return doctor();
     case "uninstall": return uninstall(args);
     case "skills": return skills(args);
+    case "guide": return guide(args);
     case "call": {
       if (!args[0]) throw new HbError("hb call <method> [params]");
       return print(await request(args[0], parseParams(args.slice(1)), 120000));
