@@ -6,7 +6,15 @@ that knows all of it.
 
 ## Install
 
-    git clone <this repo> && cd helium-bridge && ./install.sh
+    git clone <this repo> && cd helium-bridge
+    ./install.sh                                              # macOS, Linux
+    powershell -ExecutionPolicy Bypass -File install.ps1      # Windows
+
+| | macOS | Linux | Windows |
+|---|---|---|---|
+| tabs, windows, groups, events, hooks, userscripts, history, `hb eval`, `hb shot`, `hb cdp-url` | ✓ tested | built, not yet run on a real machine | built, not yet run on a real machine |
+| `hb browse`, `hb repl` | ✓ tested | built by install.sh, not yet run | no (the client needs POSIX) |
+| hooks at login | LaunchAgent | systemd user service | logon task |
 
 The installer builds `hb` (installs Bun if needed), registers it with Helium, turns on Helium's DevTools
 endpoint (quit Helium first), links `~/.local/bin/hb`, and installs the `helium` skill for every coding agent
@@ -34,10 +42,25 @@ between every `hb browse` session, so it doesn't ask again until Helium restarts
 | `src/data.ts` | history, report, bookmarks, downloads |
 | `src/skills.ts` | the agent skill (`skills/helium`), built into the binary; `hb skills install` |
 | `src/setup.ts` | setup, doctor |
+| `src/platform.ts` | paths and IPC per system (unix socket or Windows named pipe) |
 | `scripts/patch-vendor.sh` | hb's changes to the browse client: no telemetry or feedback reports, renamed |
 
 Updating the browse client: replace `vendor/browse-core` with the upstream `plugins/cli/ts` folder
 (tests, node_modules and dist left out), run `scripts/patch-vendor.sh`, then `bun run build`.
+
+## Security
+
+- **Who can drive the browser:** only programs running as you. The socket (`hb.sock`), the request token
+  (`hb.token`) and the DevTools address (`cdp.json`) live in hb's private folder (0700, files 0600); on Windows
+  the pipe is guarded by the token. The DevTools proxy listens on 127.0.0.1, refuses anything a browser sends
+  (an `Origin` header) or a foreign `Host`, and needs a 144-bit token in the path.
+- **Helium's own endpoint** (127.0.0.1:9222) is open to every local program, which is why Helium asks you to
+  allow each connection. hb connects once when Helium opens: expect exactly one question per launch, and
+  refuse any other.
+- **Hooks get page-controlled text.** `HB_URL` and `HB_TITLE` come from web pages: quote them, never `eval`
+  them. hb runs hook programs directly, never through a shell, and won't load a `hooks.json` others can write.
+- **No reports leave the machine:** the vendored browse client's telemetry and feedback are removed.
+- `hb cdp-url` prints a secret: whoever has it controls the browser until Helium restarts.
 
 ## Notes (Helium 0.23.3.1 / Chromium 159)
 

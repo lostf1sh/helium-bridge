@@ -10,7 +10,8 @@ set -eu
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 
-[ "$(uname -s)" = Darwin ] || die "hb runs on macOS"
+os=$(uname -s)
+case $os in Darwin|Linux) ;; *) die "this installer is for macOS and Linux (Windows: install.ps1)" ;; esac
 
 # 1. the source
 here=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
@@ -25,8 +26,15 @@ cd "$root"
 
 # 2. Helium
 helium=
-for p in /Applications/Helium.app "$HOME/Applications/Helium.app"; do [ -d "$p" ] && helium=$p && break; done
-[ -n "$helium" ] || die "Helium isn't installed: get it from https://helium.computer, then run this again"
+if [ "$os" = Darwin ]; then
+  for p in /Applications/Helium.app "$HOME/Applications/Helium.app"; do [ -d "$p" ] && helium=$p && break; done
+  data="$HOME/Library/Application Support/net.imput.helium"
+else
+  helium=$(command -v helium 2>/dev/null || command -v helium-browser 2>/dev/null || true)
+  data="${CHROME_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}}/net.imput.helium"
+  [ -n "$helium" ] || [ ! -d "$data" ] || helium=appimage   # an AppImage isn't on PATH; its profile shows it ran
+fi
+[ -n "$helium" ] || die "Helium isn't installed (or hasn't been opened once): get it from https://helium.computer, then run this again"
 
 # 3. Bun (builds hb)
 bun=$(command -v bun 2>/dev/null || true)
@@ -43,7 +51,7 @@ if [ -z "$bun" ]; then
   curl --proto '=https' --tlsv1.2 -fsSL https://bun.sh/install | bash >/dev/null
   bun=$HOME/.bun/bin/bun
 fi
-command -v cc >/dev/null 2>&1 || die "a C compiler is needed: run xcode-select --install"
+command -v cc >/dev/null 2>&1 || die "a C compiler is needed: $([ "$os" = Darwin ] && echo 'run xcode-select --install' || echo 'install gcc or clang')"
 
 # 4. build
 say "Building hb"
@@ -51,10 +59,9 @@ say "Building hb"
 (cd vendor/browse-core && sh scripts/build.sh --bun-only --out ../../dist/hb-browse >/dev/null)
 
 # 5. Helium: native host, DevTools endpoint, command on PATH
-running=
-pgrep -x Helium >/dev/null 2>&1 && running=1
-if [ -n "$running" ] && ! grep -q '"user-enabled":true' "$HOME/Library/Application Support/net.imput.helium/Local State" 2>/dev/null; then
-  say "Helium is open: quit it (⌘Q) so hb can turn on its DevTools endpoint, then press Enter"
+# Helium keeps SingletonLock in its profile while it runs
+if [ -L "$data/SingletonLock" ] && ! grep -q '"user-enabled":true' "$data/Local State" 2>/dev/null; then
+  say "Helium is open: quit it so hb can turn on its DevTools endpoint, then press Enter"
   read -r _ </dev/tty || true
 fi
 say "Connecting hb to Helium"
@@ -72,9 +79,10 @@ $(say "Last step, once:")
   1. Open Helium and go to helium://extensions
   2. Turn on Developer mode (top right)
   3. Load unpacked → choose: $root/extension
-     (the folder is open in Finder now)
 
 Then check everything with:  hb doctor
 EOF
-open -R "$root/extension/manifest.json" 2>/dev/null || true
-open -a "$helium" 2>/dev/null || true
+if [ "$os" = Darwin ]; then
+  open -R "$root/extension/manifest.json" 2>/dev/null || true
+  open -a "$helium" 2>/dev/null || true
+fi

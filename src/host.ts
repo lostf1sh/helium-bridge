@@ -1,9 +1,11 @@
 // Native messaging host: started by Helium for the extension. Relays between the extension
 // (length-prefixed JSON on stdin/stdout) and CLI clients on a unix socket (newline-delimited JSON).
 
-import { mkdirSync, existsSync, unlinkSync, chmodSync, writeSync } from "node:fs";
+import { mkdirSync, existsSync, unlinkSync, chmodSync, writeSync, writeFileSync, renameSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { SOCK, STATE_DIR, EXT_ID } from "./common";
+import { TOKEN_FILE, WIN } from "./platform";
 import { startCdpProxy } from "./cdp-proxy";
 
 // Chromium refuses a message from a host over 1 MB and drops the port, so a request that big is refused here.
@@ -21,7 +23,18 @@ export function runHost() {
   }
   process.umask(0o077);
   mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
-  chmodSync(STATE_DIR, 0o700);
+  if (!WIN) chmodSync(STATE_DIR, 0o700);
+
+  // A token for this run, in hb's private folder; every request must carry it.
+  const token = randomBytes(24).toString("hex");
+  const tmpToken = `${TOKEN_FILE}.${process.pid}.tmp`;
+  try { unlinkSync(tmpToken); } catch {}
+  writeFileSync(tmpToken, token + "\n", { mode: 0o600, flag: "wx" });
+  renameSync(tmpToken, TOKEN_FILE);
+  const authorized = (got: unknown) => {
+    if (typeof got !== "string" || got.length !== token.length) return false;
+    return timingSafeEqual(Buffer.from(got), Buffer.from(token));
+  };
 
   const pending = new Map<number, { sock: Socket; clientId: unknown }>();
   const subscribers = new Set<Socket>();
@@ -63,14 +76,14 @@ export function runHost() {
   try { proxy = startCdpProxy(log); } catch (e: any) { log("cdp proxy:", e.message); }
   const shutdown = () => {
     proxy?.stop();
-    try { unlinkSync(SOCK); } catch {}
+    if (!WIN) try { unlinkSync(SOCK); } catch {}
     process.exit(0);
   };
   process.stdin.on("end", shutdown);
   process.on("SIGTERM", shutdown);
 
   // CLI clients -> host (newline-delimited JSON)
-  if (existsSync(SOCK)) unlinkSync(SOCK);
+  if (!WIN && existsSync(SOCK)) unlinkSync(SOCK);
   const server = createServer((sock) => {
     let line = "";
     sock.on("data", (d) => {
@@ -84,6 +97,7 @@ export function runHost() {
         let req: any;
         try { req = JSON.parse(raw); } catch { toClient(sock, { error: "bad json" }); continue; }
         if (req === null || typeof req !== "object" || typeof req.method !== "string") { toClient(sock, { id: req?.id, error: "bad request" }); continue; }
+        if (!authorized(req.token)) { toClient(sock, { id: req.id, error: "not authorized (hb and its host disagree on the token: is another hb host running?)" }); continue; }
         if (raw.length > MAX_REQUEST) { toClient(sock, { id: req.id, error: "request over 1 MB: Helium would drop the bridge" }); continue; }
         if (req.method === "subscribe") { subscribers.add(sock); toClient(sock, { id: req.id, result: true }); continue; }
         const id = nextId++;
@@ -98,7 +112,7 @@ export function runHost() {
     sock.on("error", () => {});
   });
   server.listen(SOCK, () => {
-    chmodSync(SOCK, 0o600);
+    if (!WIN) chmodSync(SOCK, 0o600);
     log("listening on", SOCK);
   });
 }

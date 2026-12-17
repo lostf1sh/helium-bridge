@@ -1,21 +1,21 @@
-import { homedir } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, basename } from "node:path";
 import { connect as netConnect, type Socket } from "node:net";
-import { realpathSync } from "node:fs";
+import { realpathSync, readFileSync } from "node:fs";
+import { STATE_DIR, HELIUM_DATA, CONFIG_DIR, SOCK, TOKEN_FILE } from "./platform";
 
+export { STATE_DIR, HELIUM_DATA, CONFIG_DIR, SOCK };
 export const EXT_ID = "ndioekhdfekgoijedgmkgimjpbgacflb";
 export const HOST_NAME = "helium_bridge";
-export const STATE_DIR = join(homedir(), "Library/Application Support/helium-bridge");
-export const SOCK = process.env.HB_SOCKET ?? join(STATE_DIR, "hb.sock");
-export const HELIUM_DATA = process.env.HB_HELIUM_DATA ?? join(homedir(), "Library/Application Support/net.imput.helium");
-export const CONFIG_DIR = process.env.HB_CONFIG_DIR ?? join(homedir(), ".config/hb");
 
 const exe = (() => { try { return realpathSync(process.execPath); } catch { return process.execPath; } })();
 export const SELF = exe;
-export const IS_COMPILED = !/\/bun$/.test(exe);
+export const IS_COMPILED = !/^bun(\.exe)?$/i.test(basename(exe));
 // Project root: dist/hb -> ..
 export const ROOT = process.env.HB_ROOT ?? (IS_COMPILED ? dirname(dirname(exe)) : dirname(import.meta.dir));
 export const EXT_DIR = join(ROOT, "extension");
+
+// The host's token for this run: proves a client can read hb's private folder (what guards the pipe on Windows).
+const token = () => { try { return readFileSync(TOKEN_FILE, "utf8").trim(); } catch { return ""; } };
 
 export class HbError extends Error {
   constructor(message: string, public code = 1) { super(message); }
@@ -33,7 +33,7 @@ export function request(method: string, params: unknown = {}, timeoutMs = 30000)
       clearTimeout(timer);
       reject(new HbError(e.code === "ENOENT" || e.code === "ECONNREFUSED" ? NOT_CONNECTED : e.message, 2));
     });
-    sock.on("connect", () => sock.write(JSON.stringify({ id: 1, method, params }) + "\n"));
+    sock.on("connect", () => sock.write(JSON.stringify({ id: 1, method, params, token: token() }) + "\n"));
     sock.on("data", (d) => {
       data += d.toString();
       const i = data.indexOf("\n");
@@ -58,7 +58,7 @@ export function subscribe(onEvent: (e: BrowserEvent) => void, opts: { reconnect?
     sock.on("connect", () => {
       delay = 1000;
       opts.onState?.("connected");
-      sock.write(JSON.stringify({ id: 0, method: "subscribe" }) + "\n");
+      sock.write(JSON.stringify({ id: 0, method: "subscribe", token: token() }) + "\n");
     });
     sock.on("data", (d) => {
       buf += d.toString();

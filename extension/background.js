@@ -80,6 +80,8 @@ async function withDebugger(tabId, fn) {
 const methods = {
   ping: () => ({ pong: true, version: chrome.runtime.getManifest().version }),
   methods: () => Object.keys(methods).sort(),
+  // Reload the extension (and so restart the native host) after hb was rebuilt.
+  "bridge.reload": () => { setTimeout(() => chrome.runtime.reload(), 100); return { reloading: true }; },
 
   "tabs.list": async ({ windowId } = {}) =>
     (await chrome.tabs.query(windowId ? { windowId } : {})).map(tabView),

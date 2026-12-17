@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { connect } from "node:net";
 import { HELIUM_DATA, STATE_DIR, ROOT, HbError } from "./common";
 import { CDP_FILE } from "./cdp-proxy";
+import { WIN } from "./platform";
 
 export function devtoolsEndpoint(): { port: number; ws: string } {
   const f = join(HELIUM_DATA, "DevToolsActivePort");
@@ -25,7 +26,7 @@ export function endpointAlive(port: number): Promise<boolean> {
   });
 }
 
-export const BROWSE_BIN = process.env.HB_BROWSE_BIN ?? join(ROOT, "dist/hb-browse");
+export const BROWSE_BIN = process.env.HB_BROWSE_BIN ?? join(ROOT, "dist", "hb-browse");
 
 // The host's shared connection (asked for once per Helium launch), else Helium's endpoint directly
 // (Helium then asks to allow every new session).
@@ -37,13 +38,19 @@ function sharedEndpoint(): { port: number; ws: string } | null {
   } catch { return null; }
 }
 
+// The shared DevTools address, for other tools that speak CDP (hb cdp-url).
+export function cdpUrl(): string {
+  return (sharedEndpoint() ?? devtoolsEndpoint()).ws;
+}
+
 export async function browseEnv() {
+  if (WIN) throw new HbError("hb browse and hb repl don't run on Windows yet (their client needs POSIX). hb eval, hb shot, hb call cdp and hb cdp-url (for any CDP tool) work.", 2);
   const ep = sharedEndpoint() ?? devtoolsEndpoint();
   if (!(await endpointAlive(ep.port)))
     throw new HbError("Helium isn't running (or its DevTools endpoint is off): open Helium first", 2);
   if (!existsSync(BROWSE_BIN)) throw new HbError(`${BROWSE_BIN} is missing: run bun run build`, 2);
   mkdirSync(STATE_DIR, { recursive: true });
-  chmodSync(STATE_DIR, 0o700);
+  if (!WIN) chmodSync(STATE_DIR, 0o700);
   const env: Record<string, string | undefined> = { ...process.env, HB_WS: ep.ws, HB_DATA_DIR: STATE_DIR, DO_NOT_TRACK: "1", HB_TELEMETRY: "0" };
   for (const k of ["HB_PORT", "HB_CDP_URL", "AGENT_BROWSER_CDP"]) delete env[k];
   return env;

@@ -6,7 +6,7 @@
 import { writeFileSync } from "node:fs";
 import { HbError, request, print, takeFlag, takeOpt, parseParams, subscribe, stripUrl } from "./common";
 import { runHost } from "./host";
-import { browse } from "./browse";
+import { browse, cdpUrl } from "./browse";
 import { scripts } from "./scripts";
 import { on, hooksCmd } from "./hooks";
 import { history, report, bookmarks, downloads } from "./data";
@@ -50,8 +50,10 @@ Data
 Plumbing
   hb setup                      register with Helium (run once)
   hb doctor                     check the pieces
+  hb reload                     reload the extension and its host (after rebuilding hb)
   hb skills [list|install|uninstall|get]   the agent skill, for every coding agent found
   hb call <method> [json | k=v ...]   hb methods
+  hb cdp-url                    the shared DevTools address, for other CDP tools (treat it as a secret)
 
 Events: tab.opened tab.closed tab.activated tab.navigated tab.loaded tab.title tab.pinned tab.unpinned
 tab.audible tab.silent window.opened window.closed window.focused group.created group.updated
@@ -66,6 +68,8 @@ async function cli(args: string[]) {
     case "browse": return browse(args);
     case "notes": return browse(["notes", ...args]);
     case "repl": return browse(args, "repl");
+    case "cdp-url": return console.log(cdpUrl());
+    case "reload": return print(await request("bridge.reload"));
     case "setup": case "install": return setup(args);
     case "doctor": return doctor();
     case "skills": return skills(args);

@@ -1,7 +1,7 @@
 // hb on / hb hooks: run programs on browser events and schedules; rewrite and block rules
 // (applied by the extension with declarativeNetRequest, so they act before the page loads).
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, mkdirSync, watch, unlinkSync, appendFileSync, statSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -9,13 +9,17 @@ import {
   CONFIG_DIR, SELF, HbError, request, subscribe, takeFlag, takeOpt, takeOpts, urlMatches, stripUrl,
   matchPatternParts, type BrowserEvent,
 } from "./common";
+import { HOOKS_LOG, MAC, LINUX, WIN } from "./platform";
+import { dirname } from "node:path";
 
 const HOOKS_FILE = join(CONFIG_DIR, "hooks.json");
-const LOG = join(homedir(), "Library/Logs/hb-hooks.log");
+const LOG = HOOKS_LOG;
 const AGENT = "dev.hb.hooks";
 const PLIST = join(homedir(), `Library/LaunchAgents/${AGENT}.plist`);
+const UNIT = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "systemd/user/hb-hooks.service");
+const TASK = "hb hooks";
 
-const expand = (p: string) => (p.startsWith("~/") ? join(homedir(), p.slice(2)) : p);
+const expand = (p: string) => (/^~[\/\\]/.test(p) ? join(homedir(), p.slice(2)) : p);
 
 function parseDuration(s: string): number {
   const m = /^(\d+(?:\.\d+)?)(ms|s|m|h|d)?$/.exec(s.trim());
@@ -117,6 +121,7 @@ const EXAMPLE = {
 
 // hooks.json names programs hb runs as you, so it must be yours alone to write.
 function checkOwnership(path: string) {
+  if (WIN) return; // no mode bits there; %APPDATA% is the user's own
   const st = statSync(path);
   if (process.getuid && st.uid !== process.getuid()) throw new HbError(`${path} belongs to another user, not loading it`);
   if (st.mode & 0o022) throw new HbError(`${path} can be written by others (chmod go-w "${path}"), not loading it`);
@@ -183,6 +188,7 @@ function runHooks() {
     const line = `${new Date().toISOString()} ${s}\n`;
     process.stderr.write(line);
     try {
+      mkdirSync(dirname(LOG), { recursive: true });
       if (existsSync(LOG) && statSync(LOG).size > 5e6) renameSync(LOG, LOG + ".1");
       appendFileSync(LOG, line, { mode: 0o600 });
     } catch {}
@@ -268,9 +274,14 @@ function runHooks() {
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+const sh = (cmd: string, args: string[], quiet = false) =>
+  spawnSync(cmd, args, { stdio: quiet ? "ignore" : "inherit" }).status;
+
+// Runs `hb hooks run` at login: a LaunchAgent on macOS, a systemd user service on Linux, a logon task on Windows.
 function install() {
-  mkdirSync(join(homedir(), "Library/LaunchAgents"), { recursive: true });
-  writeFileSync(PLIST, `<?xml version="1.0" encoding="UTF-8"?>
+  if (MAC) {
+    mkdirSync(dirname(PLIST), { recursive: true });
+    writeFileSync(PLIST, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>${AGENT}</string>
@@ -281,20 +292,55 @@ function install() {
   <key>StandardOutPath</key><string>${xml(LOG)}</string>
 </dict></plist>
 `);
-  const uid = process.getuid!();
-  spawn("/bin/launchctl", ["bootout", `gui/${uid}/${AGENT}`], { stdio: "ignore" }).on("exit", () => {
-    spawn("/bin/launchctl", ["bootstrap", `gui/${uid}`, PLIST], { stdio: "inherit" }).on("exit", (c) =>
-      console.log(c === 0 ? `installed ${AGENT}: hb hooks run starts at login (log: ${LOG})` : `launchctl bootstrap failed (${c})`));
-  });
+    const uid = process.getuid!();
+    sh("/bin/launchctl", ["bootout", `gui/${uid}/${AGENT}`], true);
+    const c = sh("/bin/launchctl", ["bootstrap", `gui/${uid}`, PLIST]);
+    return console.log(c === 0 ? `installed ${AGENT}: hb hooks run starts at login (log: ${LOG})` : `launchctl bootstrap failed (${c})`);
+  }
+  if (LINUX) {
+    mkdirSync(dirname(UNIT), { recursive: true });
+    // systemd reads %-specifiers and quotes in ExecStart: a path with either is refused rather than guessed at
+    if (/[%"\\\n]/.test(SELF)) throw new HbError(`can't write a systemd unit for a path like ${SELF}`);
+    writeFileSync(UNIT, `[Unit]
+Description=hb hooks for Helium
+
+[Service]
+ExecStart="${SELF}" hooks run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+`);
+    sh("systemctl", ["--user", "daemon-reload"]);
+    const c = sh("systemctl", ["--user", "enable", "--now", "hb-hooks.service"]);
+    return console.log(c === 0 ? `installed hb-hooks.service: hb hooks run starts at login (log: ${LOG})` : `systemctl failed (${c}); the unit is ${UNIT}`);
+  }
+  if (/["%]/.test(SELF)) throw new HbError(`can't make a logon task for a path like ${SELF}`);
+  const c = sh("schtasks", ["/Create", "/F", "/SC", "ONLOGON", "/RL", "LIMITED", "/TN", TASK, "/TR", `"${SELF}" hooks run`]);
+  if (c === 0) sh("schtasks", ["/Run", "/TN", TASK], true);
+  console.log(c === 0 ? `installed the "${TASK}" logon task (log: ${LOG})` : `schtasks failed (${c})`);
 }
 
 function uninstall() {
-  const uid = process.getuid!();
-  spawn("/bin/launchctl", ["bootout", `gui/${uid}/${AGENT}`], { stdio: "ignore" }).on("exit", () => {
+  if (MAC) {
+    sh("/bin/launchctl", ["bootout", `gui/${process.getuid!()}/${AGENT}`], true);
     try { unlinkSync(PLIST); } catch {}
-    console.log(`removed ${AGENT}`);
-  });
+    return console.log(`removed ${AGENT}`);
+  }
+  if (LINUX) {
+    sh("systemctl", ["--user", "disable", "--now", "hb-hooks.service"], true);
+    try { unlinkSync(UNIT); } catch {}
+    sh("systemctl", ["--user", "daemon-reload"], true);
+    return console.log("removed hb-hooks.service");
+  }
+  sh("schtasks", ["/End", "/TN", TASK], true);
+  sh("schtasks", ["/Delete", "/F", "/TN", TASK], true);
+  console.log(`removed the "${TASK}" logon task`);
 }
+
+const autostart = () =>
+  MAC ? existsSync(PLIST) : LINUX ? existsSync(UNIT) : spawnSync("schtasks", ["/Query", "/TN", TASK], { stdio: "ignore" }).status === 0;
 
 export async function hooksCmd(args: string[]) {
   const sub = args.shift();
@@ -316,7 +362,7 @@ export async function hooksCmd(args: string[]) {
           h.every ? `every ${h.every}` : h.rewrite ? `rewrite ${h.rewrite.length}` : `block ${h.block!.length}`;
         console.log(`${h.name}\t${trig}${h.match ? "\t" + h.match.join(" ") : ""}${h.run ? "\t" + h.run.join(" ") : ""}`);
       }
-      console.log(`\n${HOOKS_FILE}\nLaunchAgent: ${existsSync(PLIST) ? "installed" : "not installed"} (hb hooks install)`);
+      console.log(`\n${HOOKS_FILE}\nruns at login: ${autostart() ? "yes" : "no"} (hb hooks install)`);
       return;
     }
     default: throw new HbError("hb hooks run|install|uninstall|list|init|rules");
