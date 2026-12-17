@@ -1,7 +1,9 @@
-import "./sandbox";
+import { assertSandboxed, SANDBOX } from "./sandbox";
 import { expect, test, describe } from "bun:test";
-import { parseMeta } from "../../src/scripts";
-import { HbError } from "../../src/common";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { extensionRoots, parseMeta, writeUserscriptFile } from "../../src/scripts";
+import { EXT_ID, HbError } from "../../src/common";
 
 const script = (lines: string[]) => `// ==UserScript==\n${lines.map((l) => `// ${l}`).join("\n")}\n// ==/UserScript==\nconsole.log(1);\n`;
 
@@ -40,5 +42,36 @@ describe("userscript headers", () => {
     expect(() => parseMeta("console.log(1)")).toThrow(HbError);
     expect(() => parseMeta(script(["@match https://a.test/*"]))).toThrow("@name");
     expect(() => parseMeta(script(["@name x"]))).toThrow("@match");
+  });
+});
+
+describe("userscript files", () => {
+  test("writes only safe filenames into the extension's userscripts folder", () => {
+    const root = join(SANDBOX, "fake-extension");
+    assertSandboxed(root);
+    mkdirSync(root, { recursive: true });
+    const written = writeUserscriptFile("us_abc123.js", "console.log(1)", [root]);
+    expect(written).toEqual([join(root, "userscripts", "us_abc123.js")]);
+    expect(readFileSync(written[0], "utf8")).toBe("console.log(1)");
+    expect(() => writeUserscriptFile("../evil.js", "", [root])).toThrow(HbError);
+  });
+
+  test("finds packaged profile roots and a folder-loaded extension", () => {
+    const dataDir = join(SANDBOX, "profile-with-package");
+    const repoExt = join(SANDBOX, "repo-extension");
+    const pkg = join(dataDir, "Default", "Extensions", EXT_ID, "0.3.1_0");
+    assertSandboxed(dataDir, repoExt, pkg);
+    mkdirSync(join(dataDir, "Default"), { recursive: true });
+    mkdirSync(pkg, { recursive: true });
+    mkdirSync(repoExt, { recursive: true });
+    writeFileSync(join(pkg, "manifest.json"), "{}");
+    writeFileSync(join(repoExt, "manifest.json"), "{}");
+    writeFileSync(join(dataDir, "Default", "Secure Preferences"), JSON.stringify({
+      extensions: { settings: { [EXT_ID]: { path: `${EXT_ID}/0.3.1_0` } } },
+    }));
+    const roots = extensionRoots(dataDir, repoExt);
+    expect(roots).toContain(pkg);
+    expect(roots).toContain(repoExt);
+    expect(roots.some((r) => existsSync(join(r, "manifest.json")))).toBe(true);
   });
 });

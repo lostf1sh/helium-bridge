@@ -1,17 +1,79 @@
 // hb scripts: userscripts (a .user.js from Violentmonkey/Tampermonkey works as is; .ts is bundled by Bun).
-// Built scripts are kept in hb's state folder. When the extension is loaded from its folder (development) they
-// are also copied into extension/userscripts/ and registered as content scripts; when it is installed as a
-// package they are sent as code through chrome.userScripts ("Allow user scripts" on once). No GM_* APIs.
+// Built scripts are kept in hb's state folder and copied into the extension's userscripts/ folder (repo folder
+// for an unpacked extension, profile Extensions folder for a packaged install), where chrome.scripting picks
+// them up as content scripts. No chrome.userScripts permission or "Allow user scripts" toggle is needed.
+// No GM_* APIs.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, readdirSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
-import { EXT_DIR, STATE_DIR, HbError, request, print, takeFlag } from "./common";
+import { EXT_DIR, EXT_ID, HELIUM_DATA, STATE_DIR, HbError, request, print, takeFlag } from "./common";
 
 const REG = join(STATE_DIR, "scripts.json");
 const STORE = join(STATE_DIR, "userscripts");      // every built script
-const EXT_SCRIPTS = join(EXT_DIR, "userscripts");   // the copy a folder-loaded extension reads
-const MAX_CODE = 900 * 1024;                        // one script per message, under Chromium's 1 MB host limit
+const MAX_CODE = 900 * 1024;                        // legacy chrome.userScripts message limit
+
+export function extensionRoots(dataDir = HELIUM_DATA, repoExtDir = EXT_DIR): string[] {
+  const roots = new Set<string>();
+  let profiles: string[] = [];
+  try {
+    profiles = readdirSync(dataDir).filter((d) => d === "Default" || d.startsWith("Profile "));
+  } catch {}
+  for (const prof of profiles) {
+    for (const prefs of ["Secure Preferences", "Preferences"]) {
+      try {
+        const j = JSON.parse(readFileSync(join(dataDir, prof, prefs), "utf8"));
+        const p = j?.extensions?.settings?.[EXT_ID]?.path;
+        if (!p) continue;
+        const dir = isAbsolute(p) ? p : join(dataDir, prof, "Extensions", p);
+        if (existsSync(join(dir, "manifest.json"))) roots.add(dir);
+      } catch {}
+    }
+    const base = join(dataDir, prof, "Extensions", EXT_ID);
+    try {
+      for (const v of readdirSync(base)) {
+        const dir = join(base, v);
+        if (existsSync(join(dir, "manifest.json"))) roots.add(dir);
+      }
+    } catch {}
+  }
+  if (existsSync(join(repoExtDir, "manifest.json"))) roots.add(repoExtDir);
+  return [...roots];
+}
+
+export function writeUserscriptFile(file: string, code: string, roots = extensionRoots()): string[] {
+  if (!/^[A-Za-z0-9_]+\.js$/.test(file)) throw new HbError(`bad userscript file: ${file}`);
+  if (!roots.length) throw new HbError("Helium Bridge extension folder isn't installed: run hb setup and open Helium once");
+  const written: string[] = [];
+  for (const root of roots) {
+    const dir = join(root, "userscripts");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, file), code);
+    written.push(join(dir, file));
+  }
+  return written;
+}
+
+function removeUserscriptFile(file: string, roots = extensionRoots()) {
+  for (const root of roots) try { unlinkSync(join(root, "userscripts", file)); } catch {}
+}
+
+// After an extension update (new profile Extensions/<id>/<version>_0 folder) put already-installed
+// userscript files back where chrome.scripting can load them.
+export function restoreUserscriptFiles(dataDir = HELIUM_DATA): number {
+  const entries = load();
+  if (!entries.length) return 0;
+  const roots = extensionRoots(dataDir);
+  if (!roots.length) return 0;
+  let copied = 0;
+  for (const e of entries) {
+    const built = join(STORE, e.file);
+    if (!existsSync(built)) continue;
+    writeUserscriptFile(e.file, readFileSync(built, "utf8"), roots);
+    copied++;
+  }
+  return copied;
+}
 
 type Meta = {
   name: string; namespace?: string; version?: string; description?: string;
@@ -82,13 +144,13 @@ const save = (e: Entry[]) => { mkdirSync(STATE_DIR, { recursive: true }); writeF
 async function sync(entries: Entry[]) {
   const { mode } = await request("scripts.mode");
   await request("scripts.clear");
+  const roots = mode === "files" ? extensionRoots() : [];
   for (const e of entries) {
     const built = join(STORE, e.file);
     if (!existsSync(built)) { console.error(`warning: ${e.name} has no built file, run hb scripts rebuild`); continue; }
     const code = readFileSync(built, "utf8");
     if (mode === "files") {
-      mkdirSync(EXT_SCRIPTS, { recursive: true });
-      writeFileSync(join(EXT_SCRIPTS, e.file), code);
+      writeUserscriptFile(e.file, code, roots);
     } else if (code.length > MAX_CODE) {
       console.error(`warning: ${e.name} is over ${MAX_CODE / 1024} KB built, skipped`);
       continue;
@@ -132,7 +194,10 @@ async function uninstall(nameOrId: string) {
   if (!hit.length) throw new HbError(`no installed script named ${nameOrId}`);
   const rest = all.filter((e) => !hit.includes(e));
   save(rest);
-  for (const e of hit) for (const dir of [STORE, EXT_SCRIPTS]) try { unlinkSync(join(dir, e.file)); } catch {}
+  for (const e of hit) {
+    try { unlinkSync(join(STORE, e.file)); } catch {}
+    removeUserscriptFile(e.file);
+  }
   await sync(rest);
   console.log(`uninstalled ${hit.map((e) => e.name).join(", ")}`);
 }
@@ -143,10 +208,7 @@ async function test(file: string, url: string) {
   const probe = `(() => { try { ${code}; return "ok"; } catch (e) { return "error: " + (e && e.stack || e); } })();`;
   const { mode } = await request("scripts.mode");
   const testFile = "_test.js";
-  if (mode === "files") {
-    mkdirSync(EXT_SCRIPTS, { recursive: true });
-    writeFileSync(join(EXT_SCRIPTS, testFile), probe);
-  }
+  if (mode === "files") writeUserscriptFile(testFile, probe);
   const tab = await request("tabs.open", { url, active: false });
   try {
     for (let i = 0; i < 60; i++) {
@@ -162,7 +224,7 @@ async function test(file: string, url: string) {
     for (const w of meta.warnings) console.error("warning:", w);
   } finally {
     await request("tabs.close", { tab: tab.id }).catch(() => {});
-    try { unlinkSync(join(EXT_SCRIPTS, testFile)); } catch {}
+    removeUserscriptFile(testFile);
   }
 }
 

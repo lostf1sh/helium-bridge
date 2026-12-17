@@ -34,10 +34,6 @@ try {
   Remove-Item -Recurse -Force $staging -ErrorAction SilentlyContinue
 }
 
-if ((Test-Path (Join-Path $data "lockfile")) -and -not (Select-String -Path (Join-Path $data "Local State") -Pattern '"user-enabled":true' -Quiet)) {
-  Read-Host "Helium is open: close it so hb can turn on its DevTools endpoint, then press Enter"
-}
-
 Write-Host "Connecting hb to Helium" -ForegroundColor White
 & .\dist\hb.exe setup
 Write-Host "Installing the helium skill for your coding agents" -ForegroundColor White

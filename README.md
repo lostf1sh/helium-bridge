@@ -35,7 +35,7 @@ cd helium-bridge
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The installer builds `hb` (asking first before installing [Bun](https://bun.sh)), registers the native messaging host with Helium, enables Helium's DevTools endpoint (quit Helium first if it is running), puts `hb` on your `PATH` (`~/.local/bin/hb` on macOS/Linux), and installs the `helium` skill for any coding agent it finds.
+The installer builds `hb` (asking first before installing [Bun](https://bun.sh)), registers the native messaging host with Helium, turns off Helium's legacy remote-debugging switch, puts `hb` on your `PATH` (`~/.local/bin/hb` on macOS/Linux), and installs the `helium` skill for any coding agent it finds. Helium.app itself is never modified (on macOS that would break its code signature and Keychain access).
 
 ### Finish setup in Helium (once)
 
@@ -43,12 +43,16 @@ The installer builds `hb` (asking first before installing [Bun](https://bun.sh))
    - **macOS:** No store or Developer mode required. `hb setup` registers the signed package in `release/` as an external extension. Restart Helium, click **Action Required** at the top right, and enable **Helium Bridge**.
    - **Windows:** `hb setup` registers the signed package in the registry the same way; if it doesn't appear after restarting Helium, fall back to loading `extension/` unpacked.
    - **Linux (or `hb setup --dev` anywhere):** Open `helium://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/`.
-2. **Allow remote debugging:** Helium asks *"allow remote debugging?"* once each time it opens. `hb` holds that single approved connection in its native host and shares it across every `hb browse` session, so Helium won't ask again until it restarts.
-3. **Verify everything:**
+2. **Verify everything:**
 
 ```sh
 hb doctor
 ```
+
+No remote debugging port (`9222`), no per-launch *"allow remote debugging?"* prompt, and no *"controlled by automated test software"* banner. `hb browse` relays CDP through the extension's `chrome.debugger` API only while a session is attached, and detaches automatically when idle.
+
+> [!TIP]
+> While `hb browse` is actively attached to a tab, Chromium shows a temporary *"Helium Bridge" started debugging this browser* bar (which disappears automatically a few seconds after the session closes or goes idle). Chromium only hides that bar when Helium is launched with `--silent-debugger-extension-api`: on macOS `hb setup` installs a login LaunchAgent (`dev.hb.launch`) that opens the untouched normal Helium.app with that flag at login; run `hb launch` / `hb launch --restart` to launch that way right now, or `hb launch --install-login` / `--uninstall-login` to manage autostart. On Linux `hb setup` adds the flag to `~/.config/helium-browser-flags.conf`. macOS app bundles are intentionally left signed and untouched — replacing the executable breaks Keychain and TCC permissions. `--no-launcher` skips the autostart setup.
 
 To remove the native host, external extension registration, and `PATH` link later, run `hb uninstall`.
 
@@ -149,7 +153,7 @@ hb scripts list
 ```
 
 > [!NOTE]
-> When the extension is installed as a signed package rather than loaded unpacked, userscripts run through `chrome.userScripts`. Turn on **Allow user scripts** once on Helium Bridge's Details page in `helium://extensions`, then run `hb scripts sync`.
+> Userscripts are registered with `chrome.scripting`; hb writes the built files into the extension's `userscripts/` folder (both for an unpacked extension and a packaged install). There is no **Allow user scripts** toggle to turn on.
 
 ### History, reports, bookmarks, and downloads
 
@@ -160,7 +164,7 @@ hb bookmarks "rust"                 # search bookmarks (also: add, rm, tree)
 hb downloads --limit 10             # list downloads (also: open, reveal, pause, cancel, get)
 ```
 
-Need to connect another CDP tool (such as Playwright or Puppeteer) through the same already-approved Helium connection? `hb cdp-url` prints the local proxy WebSocket URL.
+Need to connect another CDP tool (such as Playwright or Puppeteer) through the same extension bridge without opening port 9222? `hb cdp-url` prints the local proxy WebSocket URL.
 
 ## Coding agents
 
@@ -195,11 +199,12 @@ flowchart LR
 
   Browse["hb browse / hb repl (dist/hb-browse)"] -->|"ws://127.0.0.1 + 144-bit token"| Proxy["Multiplexed CDP Proxy (src/cdp-proxy.ts)"]
   Host -.->|"starts & owns"| Proxy
-  Proxy <-->|"Single approved DevTools connection"| CDP["Helium DevTools (127.0.0.1:9222)"]
+  Proxy <-->|"Private loopback WS + 144-bit token"| Relay["chrome.debugger Relay (extension/cdp-relay.js)"]
+  Relay --> Browser
 ```
 
 - **Browser control (`hb <command>`):** Talks over a user-private Unix socket (or Windows named pipe guarded by a per-run token) to `hb` running as Helium's native messaging host, which relays JSON messages to the MV3 extension.
-- **Page automation (`hb browse`, `hb repl`):** Runs the vendored Apache-2.0 browse client (`vendor/browse-core`, built as `dist/hb-browse`) against the multiplexed DevTools proxy hosted inside the native host. Each Helium profile gets its own isolated instance directory under `hb`'s state folder.
+- **Page automation (`hb browse`, `hb repl`):** Runs the vendored Apache-2.0 browse client (`vendor/browse-core`, built as `dist/hb-browse`) against the multiplexed CDP proxy hosted inside the native host, which relays CDP over a private loopback WebSocket to the extension's `chrome.debugger` relay (`extension/cdp-relay.js`). Tabs are only attached while a browse session is active and detach automatically when idle. Each Helium profile gets its own isolated instance directory under `hb`'s state folder. (For legacy remote debugging on `127.0.0.1:9222`, run `hb setup --remote` and set `HB_CDP_MODE=remote`.)
 
 <details>
 <summary>Project layout</summary>
@@ -208,16 +213,17 @@ flowchart LR
 |---|---|
 | `src/main.ts` | Entry point and CLI dispatch |
 | `src/host.ts` | Native messaging host ⇄ socket relay; starts the DevTools proxy |
-| `src/cdp-proxy.ts` | Single DevTools connection to Helium, multiplexed across browse sessions |
+| `src/cdp-proxy.ts` | Multiplexed local CDP proxy over the extension's `chrome.debugger` relay (or opt-in lazy remote debugging) |
 | `src/browse.ts` | `hb browse` / `hb repl` launcher (`dist/hb-browse`) and `hb cdp-url` |
+| `src/launch.ts` | `hb launch` (`--silent-debugger-extension-api`) and Linux flags helper |
 | `src/hooks.ts` | `hb on`, `hb hooks`, `declarativeNetRequest` rewrite/block rules, login autostart |
-| `src/scripts.ts` | Userscript parser, Bun bundler, and sync (`files` or `chrome.userScripts`) |
+| `src/scripts.ts` | Userscript parser, Bun bundler, and sync (`chrome.scripting` files, no extra permission) |
 | `src/data.ts` | History, markdown browsing report, bookmarks, downloads |
 | `src/skills.ts` | Embedded agent skill (`skills/helium`) and `hb skills` / `hb guide` |
 | `src/setup.ts` | `hb setup`, `hb doctor`, `hb uninstall` |
 | `src/update.ts` | `hb update [--check] [--force]` |
 | `src/platform.ts` | OS-specific state/config/log/profile paths and IPC transport |
-| `extension/` | MV3 extension source (`manifest.json`, `background.js`) |
+| `extension/` | MV3 extension source (`manifest.json`, `background.js`, `cdp-relay.js`) |
 | `release/` | Signed `helium-bridge.crx` and SHA-256 metadata (`extension.json`) |
 | `vendor/browse-core/` | Vendored Apache-2.0 browse client (telemetry, feedback, and upstream branding removed) |
 | `scripts/` | `patch-vendor.sh`, `patch-help.py`, and maintainer `pack-extension.sh` |
@@ -227,8 +233,8 @@ flowchart LR
 ## Security
 
 - **Local user only:** `hb.sock`, the per-run request token (`hb.token`), and `cdp.json` live in a `0700` per-instance directory with `0600` file permissions. On Windows, every request over the named pipe must present the token.
-- **Browser origin isolation on the CDP proxy:** The proxy binds strictly to `127.0.0.1`, rejects any request with an `Origin` header or foreign `Host` header (blocking cross-site WebSocket and DNS rebinding attacks), and validates a 144-bit token in the URL path using constant-time comparison.
-- **Helium's own DevTools port (`127.0.0.1:9222`):** Chromium exposes this port to any local process, which is why Helium asks before allowing each connection. `hb` connects once at startup — expect one prompt per launch and refuse unexpected prompts.
+- **Browser origin isolation on the CDP proxy:** The proxy binds strictly to `127.0.0.1`, validates a loopback `Host` header (blocking DNS rebinding), and validates constant-time 144-bit tokens in the URL path. Client sockets reject any request with an `Origin` header; the internal extension bridge socket accepts only `Origin: chrome-extension://<EXT_ID>`.
+- **No exposed DevTools port (`127.0.0.1:9222`):** Because CDP flows through the authenticated extension bridge instead of Helium's remote debugging port, port `9222` stays closed to other local processes and Helium never needs to ask for remote debugging approval on startup.
 - **Untrusted page data in hooks:** `HB_URL` and `HB_TITLE` come from web pages — quote them and never `eval` them. `hb` spawns hook executables directly without a shell and refuses to load a `hooks.json` or config directory writable by other users.
 - **No telemetry:** Telemetry, feedback reporting, and repository star prompts are stripped from the vendored browse client (verified in CI by `scripts/patch-vendor.sh`).
 - **Treat `hb cdp-url` as a secret:** Anyone with that URL can control Helium until Helium restarts.
@@ -257,8 +263,9 @@ scripts/pack-extension.sh
 Replace `vendor/browse-core` with the upstream `plugins/cli/ts` directory (excluding its `tests`, `node_modules`, and `dist`), run `scripts/patch-vendor.sh`, run `bun run build` and both test suites, and update the upstream commit hash in `NOTICE` and `vendor/browse-core/UPSTREAM`.
 
 ### Helium notes (tested on Helium 0.23.3.1 / Chromium 159)
-- Helium allows remote debugging on the default profile via `devtools.remote_debugging.user-enabled` (`helium://inspect/#remote-debugging`), which listens on `127.0.0.1:9222` across launches and prompts once per connection. Headless Helium cannot show that prompt and refuses connections unless started with a plain `--remote-debugging-port`.
-- MV3 is required for `tabGroups` and `scripting`; URL rewrite/block rules use `declarativeNetRequest` (block rules explicitly list every resource type so `main_frame` is included).
+- `hb browse` uses `chrome.debugger` via `extension/cdp-relay.js`, avoiding Chromium's per-launch remote debugging prompt and *"controlled by automated test software"* banner while leaving port `9222` closed. Optional legacy remote debugging (`devtools.remote_debugging.user-enabled`, `helium://inspect/#remote-debugging`) remains available via `hb setup --remote` and `HB_CDP_MODE=remote` (connecting lazily on first use).
+- `chrome.debugger` cannot attach to internal `helium://` / `chrome://` pages; all regular web pages work. `DOM.setFileInputFiles`, `Browser.setDownloadBehavior`, `Animation.setPlaybackRate`, and clipboard read/write are bridged cleanly in `src/cdp-proxy.ts` and `extension/cdp-relay.js`.
+- MV3 is required for `tabGroups` and `scripting`; userscripts use `chrome.scripting` with files under `userscripts/`, so the extension doesn't request `userScripts` and never shows the *Allow user scripts* toggle. URL rewrite/block rules use `declarativeNetRequest` (block rules explicitly list every resource type so `main_frame` is included).
 - Non-store `.crx` files are only accepted through Chromium's external-extensions mechanism (a directly dropped `.crx` fails with `CRX_REQUIRED_PROOF_MISSING`).
 - Extension APIs cannot access Helium's internal settings UI or themes beyond tab/window colors.
 

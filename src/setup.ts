@@ -1,13 +1,14 @@
 // hb setup / hb doctor: wire hb into the Helium you use.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, symlinkSync, lstatSync, unlinkSync, readlinkSync, renameSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, lstatSync, unlinkSync, readlinkSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { EXT_ID, EXT_DIR, HOST_NAME, HELIUM_DATA, STATE_DIR, ROOT, SELF, SOCK, IS_COMPILED, HbError, request, takeOpt, takeFlag } from "./common";
-import { WIN, LINUX, heliumRunning, EXTENSIONS_PAGE } from "./platform";
-import { BROWSE_BIN, devtoolsEndpoint, endpointAlive } from "./browse";
+import { MAC, WIN, LINUX, heliumRunning, EXTENSIONS_PAGE, remoteDebuggingPref, setRemoteDebugging, heliumHasFlag } from "./platform";
+import { BROWSE_BIN, devtoolsEndpoint, sharedEndpoint, endpointAlive } from "./browse";
+import { SILENT_FLAG, installLinuxFlag, installMacLoginAgent, uninstallMacLoginAgent } from "./launch";
 
 // Tells Helium where the native host is. macOS and Linux: a manifest in the profile's NativeMessagingHosts.
 // Windows: Chromium reads the manifest's path from the registry.
@@ -37,28 +38,6 @@ function hostRegistered(): boolean {
     file = m[1].trim();
   }
   try { return JSON.parse(readFileSync(file, "utf8")).path === SELF; } catch { return false; }
-}
-
-function remoteDebuggingPref(dataDir: string): boolean | undefined {
-  const f = join(dataDir, "Local State");
-  if (!existsSync(f)) return undefined;
-  const j = JSON.parse(readFileSync(f, "utf8"));
-  return j?.devtools?.remote_debugging?.["user-enabled"];
-}
-
-function enableRemoteDebugging(dataDir: string) {
-  const f = join(dataDir, "Local State");
-  const j = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : {};
-  if (j?.devtools?.remote_debugging?.["user-enabled"] === true) return "already on";
-  if (existsSync(f)) copyFileSync(f, `${f}.hb-backup-${Date.now()}`);
-  j.devtools ??= {};
-  j.devtools.remote_debugging ??= {};
-  j.devtools.remote_debugging["user-enabled"] = true;
-  // whole file or nothing: Helium reads this at launch
-  const tmp = `${f}.hb-tmp-${process.pid}`;
-  writeFileSync(tmp, JSON.stringify(j), { mode: 0o600, flag: "wx" });
-  renameSync(tmp, f);
-  return "turned on";
 }
 
 function linkIntoPath() {
@@ -139,24 +118,50 @@ function extensionStep(dataDir: string, dev: boolean): string {
 
 export async function setup(args: string[]) {
   const dev = takeFlag(args, "--dev");
+  const remote = takeFlag(args, "--remote");
+  const noLauncher = takeFlag(args, "--no-launcher");
   const dataDir = takeOpt(args, "--profile") ?? HELIUM_DATA;
   const steps: string[] = [];
   steps.push(`native host: ${writeHostManifest(dataDir)}`);
   if (!existsSync(dataDir)) steps.push(`note: ${dataDir} doesn't exist yet: open Helium once, then run hb setup again`);
   if (dataDir === HELIUM_DATA) steps.push(`command: ${linkIntoPath()}`);
-  if (heliumRunning(dataDir)) {
-    steps.push(remoteDebuggingPref(dataDir)
-      ? "DevTools endpoint: on"
-      : "DevTools endpoint: Helium is open, so turn it on in helium://inspect/#remote-debugging (or quit Helium and run hb setup again)");
+
+  if (remote) {
+    if (heliumRunning(dataDir)) {
+      steps.push(remoteDebuggingPref(dataDir)
+        ? "DevTools remote debugging: on (--remote)"
+        : "DevTools remote debugging: Helium is open, so turn it on in helium://inspect/#remote-debugging (or quit Helium and run hb setup --remote)");
+    } else {
+      steps.push(`DevTools remote debugging: ${setRemoteDebugging(dataDir, true)} (Local State, backup kept beside it)`);
+    }
+  } else if (remoteDebuggingPref(dataDir) === true) {
+    if (heliumRunning(dataDir)) {
+      steps.push("CDP bridge: via Helium Bridge extension (remote debugging is still on from an earlier setup — turn it off in helium://inspect/#remote-debugging, or quit Helium and run hb setup again)");
+    } else {
+      steps.push(`CDP bridge: via Helium Bridge extension (legacy remote debugging ${setRemoteDebugging(dataDir, false)} in Local State)`);
+    }
   } else {
-    steps.push(`DevTools endpoint: ${enableRemoteDebugging(dataDir)} (Local State, backup kept beside it)`);
+    steps.push("CDP bridge: via Helium Bridge extension (no remote debugging port or per-launch prompt)");
   }
+
   steps.push(extensionStep(dataDir, dev));
+
+  // Persist --silent-debugger-extension-api for normal Helium launches without touching Helium.app:
+  // macOS gets a login LaunchAgent that runs `hb launch --restart`; Linux gets the flags conf.
+  if (!remote && !noLauncher && dataDir === HELIUM_DATA) {
+    if (MAC) {
+      const { file, changed } = installMacLoginAgent();
+      steps.push(`login autostart: ${file} (${changed ? "installed" : "already installed"}; normal Helium.app opens with ${SILENT_FLAG} at login)`);
+    } else if (LINUX) {
+      const { file, changed } = installLinuxFlag();
+      steps.push(`silent launcher: ${changed ? "added" : "already has"} ${SILENT_FLAG} in ${file}`);
+    }
+  }
+
   console.log(steps.map((s) => `• ${s}`).join("\n"));
 }
 
-// hb uninstall: takes back what setup did. Helium's remote debugging switch is left as it is (it's the user's
-// setting now): helium://inspect/#remote-debugging turns it off.
+// hb uninstall: takes back what setup did.
 export async function uninstall(args: string[]) {
   const dataDir = takeOpt(args, "--profile") ?? HELIUM_DATA;
   const done: string[] = [];
@@ -169,7 +174,8 @@ export async function uninstall(args: string[]) {
     const link = join(homedir(), ".local/bin/hb");
     try { if (lstatSync(link).isSymbolicLink() && readlinkSync(link) === SELF) { unlinkSync(link); done.push(`command: removed ${link}`); } } catch {}
   }
-  done.push("left in place: hb's state folder, the agent skills (hb skills uninstall), hooks at login (hb hooks uninstall), Helium's remote debugging switch");
+  if (MAC && uninstallMacLoginAgent()) done.push("login autostart: removed (dev.hb.launch)");
+  done.push("left in place: hb's state folder, the agent skills (hb skills uninstall), hooks at login (hb hooks uninstall)");
   console.log(done.map((s) => `• ${s}`).join("\n"));
 }
 
@@ -185,9 +191,25 @@ export async function doctor() {
   const hint = !running ? "" : installedAs(HELIUM_DATA) === "none" ? ": hb setup, then restart Helium" : ": enable Helium Bridge (Action Required, or helium://extensions)";
   lines.push(`${ok(bridge)} extension connected (${SOCK})${bridge ? "" : hint}`);
   let ep = false;
-  try { ep = await endpointAlive(devtoolsEndpoint().port); } catch {}
-  lines.push(`${ok(ep)} DevTools endpoint for hb browse${ep ? "" : ": hb setup, or helium://inspect/#remote-debugging"}`);
+  let epLabel = "CDP bridge for hb browse";
+  const shared = sharedEndpoint();
+  if (shared) {
+    ep = await endpointAlive(shared.port);
+    epLabel = `CDP bridge for hb browse (${shared.mode})`;
+  } else {
+    try {
+      ep = await endpointAlive(devtoolsEndpoint().port);
+      if (ep) epLabel = "CDP bridge for hb browse (remote DevTools endpoint)";
+    } catch {}
+  }
+  lines.push(`${ok(ep)} ${epLabel}${ep ? "" : ": open Helium with Helium Bridge enabled"}`);
   lines.push(WIN ? "· browse client: not on Windows yet (hb eval, hb shot and hb cdp-url work)" : `${ok(existsSync(BROWSE_BIN))} browse client (${BROWSE_BIN})`);
+  if (remoteDebuggingPref(HELIUM_DATA) === true && process.env.HB_CDP_MODE !== "remote") {
+    lines.push("· tip: Helium's remote debugging switch is still on (causes startup prompts and the 'automated test software' banner); turn it off in helium://inspect/#remote-debugging or quit Helium and run `hb setup`");
+  }
+  if (MAC && running && process.env.HB_CDP_MODE !== "remote" && !heliumHasFlag(SILENT_FLAG)) {
+    lines.push(`· tip: this Helium wasn't started with ${SILENT_FLAG}, so hb browse shows Chromium's temporary debugger bar; quit it and run \`hb launch\` to hide the bar (Helium.app is never modified)`);
+  }
   console.log(lines.join("\n"));
   if (!(hostOk && bridge && ep)) process.exitCode = 1;
 }
