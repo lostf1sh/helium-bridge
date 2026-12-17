@@ -1,99 +1,261 @@
+<div align="center">
+
 # helium-bridge (`hb`)
 
-Agentic command line control for [Helium](https://helium.computer): drive pages, tabs, windows and groups,
-react to browser events, rewrite or block URLs, run userscripts, read history, and give coding agents a skill
-that knows all of it.
+**Command-line and coding-agent control for [Helium](https://helium.computer).**
 
-## Install
+Drive the Helium browser you already use — with your open tabs, logins, cookies, groups, events, hooks, userscripts, and history.
 
-    git clone https://github.com/lostf1sh/helium-bridge.git && cd helium-bridge
-    ./install.sh                                              # macOS, Linux
-    powershell -ExecutionPolicy Bypass -File install.ps1      # Windows
+[![CI](https://github.com/lostf1sh/helium-bridge/actions/workflows/test.yml/badge.svg)](https://github.com/lostf1sh/helium-bridge/actions/workflows/test.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)](#platform-support)
 
-| | macOS | Linux | Windows |
+[Quick start](#quick-start) · [Examples](#what-you-can-do) · [Coding agents](#coding-agents) · [Platform support](#platform-support) · [How it works](#how-it-works) · [Security](#security)
+
+</div>
+
+---
+
+Browser automation tools usually launch a blank headless profile without your sessions, extensions, or open tabs. `hb` attaches to your running Helium instead: a single CLI pairs a DevTools browse client (`hb browse`, `hb repl`) with an MV3 extension (`hb tabs`, `hb on`, `hb hooks`, `hb scripts`, `hb history`).
+
+## Quick start
+
+### macOS and Linux
+
+```sh
+git clone https://github.com/lostf1sh/helium-bridge.git && cd helium-bridge
+./install.sh
+```
+
+### Windows
+
+```powershell
+git clone https://github.com/lostf1sh/helium-bridge.git
+cd helium-bridge
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+The installer builds `hb` (asking first before installing [Bun](https://bun.sh)), registers the native messaging host with Helium, enables Helium's DevTools endpoint (quit Helium first if it is running), puts `hb` on your `PATH` (`~/.local/bin/hb` on macOS/Linux), and installs the `helium` skill for any coding agent it finds.
+
+### Finish setup in Helium (once)
+
+1. **Enable the extension:**
+   - **macOS:** No store or Developer mode required. `hb setup` registers the signed package in `release/` as an external extension. Restart Helium, click **Action Required** at the top right, and enable **Helium Bridge**.
+   - **Windows:** `hb setup` registers the signed package in the registry the same way; if it doesn't appear after restarting Helium, fall back to loading `extension/` unpacked.
+   - **Linux (or `hb setup --dev` anywhere):** Open `helium://extensions`, enable **Developer mode**, click **Load unpacked**, and select `extension/`.
+2. **Allow remote debugging:** Helium asks *"allow remote debugging?"* once each time it opens. `hb` holds that single approved connection in its native host and shares it across every `hb browse` session, so Helium won't ask again until it restarts.
+3. **Verify everything:**
+
+```sh
+hb doctor
+```
+
+To remove the native host, external extension registration, and `PATH` link later, run `hb uninstall`.
+
+## What you can do
+
+### Pages, snapshots, and scripts (`hb browse`, `hb repl`)
+
+`hb browse` talks to Helium over the shared DevTools connection, keeps a warm background daemon, works in its own background tabs without disturbing your active tab, and returns compact interactive refs (`@e1`, `@e2`, …) plus change summaries after every action.
+
+```sh
+# Open a page in a session tab and inspect interactive elements
+hb browse open https://example.com
+hb browse snapshot -i
+hb browse click @e1
+hb browse fill @e3 "search query"
+
+# Read the tab you are currently looking at, or extract multiple URLs
+hb browse here
+hb browse read https://a.example https://b.example
+
+# Run a one-shot JS script and close its tabs automatically
+hb browse script --close -e "return await withTab('https://example.com', p => p.title())"
+
+# Start a persistent JS REPL over live pages
+hb repl
+
+# Attach per-site notes that appear at the top of snapshots
+hb notes set example.com "Prefer the compact table view"
+```
+
+### Tabs, windows, and groups
+
+```sh
+hb tabs                                            # list tabs (id, window, title, url)
+hb open https://news.ycombinator.com --background  # open a background tab
+hb group 42 43 --title "Reading" --color blue      # group tabs
+hb split 42 43                                     # tile two tabs side by side
+hb peek https://docs.example.com                   # open a small floating window
+hb closed && hb restore                            # inspect and restore closed tabs
+hb eval active "document.title"                    # run JS in a tab
+hb shot active page.png --full                     # full-page screenshot
+```
+
+### Events, hooks, and URL rewrite / block rules
+
+Stream live browser events (`tab.*`, `window.*`, `group.*`, `download.*`, `bookmark.added`) or react to them with any executable:
+
+```sh
+hb events
+hb on tab.navigated --match 'https://*.youtube.com/*' -- ~/bin/log-video
+```
+
+For persistent automations, schedules, and pre-load URL rules, configure `hooks.json` (`~/.config/hb/hooks.json` on macOS/Linux, `%APPDATA%\hb\hooks.json` on Windows). Run `hb hooks init` for a starter file, and `hb hooks install` to start it at login via LaunchAgent, a `systemd --user` service, or a Windows logon task:
+
+```json
+{
+  "hooks": [
+    {
+      "name": "standup",
+      "at": "09:55",
+      "days": ["mon", "tue", "wed", "thu", "fri"],
+      "run": ["~/bin/open-standup"]
+    },
+    {
+      "name": "old-reddit",
+      "rewrite": [
+        { "match": "https://www.reddit.com/*", "to": "https://old.reddit.com{path}{query}" }
+      ]
+    },
+    {
+      "name": "focus",
+      "block": ["https://*.tiktok.com/*"]
+    }
+  ]
+}
+```
+
+Rewrite and block rules are synced to Chrome's `declarativeNetRequest` API, so they execute before pages load and persist inside the extension.
+
+### Userscripts
+
+Write userscripts in TypeScript or install existing `.user.js` files (standard `@match`, `@exclude-match`, `@include`, `@exclude`, `@run-at`, `@inject-into`, `@noframes` headers; no `GM_*` APIs). TypeScript files are bundled automatically with Bun.
+
+```sh
+hb scripts new clean-docs
+hb scripts test clean-docs.user.ts https://example.com
+hb scripts install clean-docs.user.ts
+hb scripts list
+```
+
+> [!NOTE]
+> When the extension is installed as a signed package rather than loaded unpacked, userscripts run through `chrome.userScripts`. Turn on **Allow user scripts** once on Helium Bridge's Details page in `helium://extensions`, then run `hb scripts sync`.
+
+### History, reports, bookmarks, and downloads
+
+```sh
+hb history --days 7 --domains       # most-visited domains over the last week
+hb report --days 1                  # markdown summary of sites and active hours
+hb bookmarks "rust"                 # search bookmarks (also: add, rm, tree)
+hb downloads --limit 10             # list downloads (also: open, reveal, pause, cancel, get)
+```
+
+Need to connect another CDP tool (such as Playwright or Puppeteer) through the same already-approved Helium connection? `hb cdp-url` prints the local proxy WebSocket URL.
+
+## Coding agents
+
+The `helium` agent skill is embedded directly inside the `hb` binary and teaches coding agents how to choose between `hb browse`, `hb repl`, and browser-level `hb` commands.
+
+```sh
+hb skills list                      # see detected agents and skill status
+hb skills install                   # install/update for all detected agents
+hb guide                            # print the skill (also: script, repl, commands, flows)
+```
+
+`hb skills install` auto-detects **Claude Code** (`~/.claude`), **Codex / `~/.agents`** (`~/.codex`), **Cursor** (`~/.cursor`), and **OpenCode** (`~/.config/opencode`).
+
+## Platform support
+
+Unit tests and binary builds run in CI on macOS, Linux, and Windows. End-to-end testing against a real Helium instance has been run on macOS so far.
+
+| Feature | macOS | Linux | Windows |
 |---|---|---|---|
-| tabs, windows, groups, events, hooks, userscripts, history, `hb eval`, `hb shot`, `hb cdp-url` | ✓ tested | built, not yet run on a real machine | built, not yet run on a real machine |
-| `hb browse`, `hb repl` | ✓ tested | built by install.sh, not yet run | no (the client needs POSIX) |
-| hooks at login | LaunchAgent | systemd user service | logon task |
-
-The installer builds `hb` (asks before installing Bun), registers it with Helium, turns on Helium's DevTools
-endpoint (quit Helium first), links `~/.local/bin/hb`, and installs the `helium` skill for every coding agent
-it finds (Claude Code, Codex/`~/.agents`, Cursor, OpenCode).
-
-The extension needs no store and, on macOS, no Developer mode: `hb setup` hands Helium the signed package in
-`release/` through Chromium's external-extensions door, Helium adds it at its next start and shows
-**Action Required** at the top right, where you enable it once. On Linux load it once from its folder
-(helium://extensions → Developer mode → Load unpacked → `extension/`); `hb setup --dev` does the same anywhere.
-Then `hb doctor`. `hb uninstall` takes it all back.
-
-Helium asks "allow remote debugging?" once each time it opens: hb keeps that one connection and shares it
-between every `hb browse` session, so it doesn't ask again until Helium restarts.
+| Tabs, windows, groups, events, hooks, userscripts, history, `hb eval`, `hb shot`, `hb cdp-url` | Tested on Helium | Built & CI unit-tested | Built & CI unit-tested |
+| `hb browse`, `hb repl`, `hb notes` | Tested on Helium | Built by `install.sh` | Not available yet (client requires POSIX) |
+| Extension installation | Signed external `.crx` (no Developer mode) | Load unpacked (`extension/`) | Registry external `.crx` (fallback: unpacked) |
+| Hooks at login (`hb hooks install`) | LaunchAgent | `systemd --user` service | Task Scheduler logon task |
 
 ## How it works
 
-- **`hb browse …`, `hb repl`**: the browse client in `vendor/browse-core` (Apache-2.0, see its LICENSE;
-  agent-browser's commands over its own small DevTools client) built as `dist/hb-browse`. It talks to the
-  shared connection the native host holds (`src/cdp-proxy.ts`).
-- **everything else**: `hb` ⇄ unix socket (0600) ⇄ `hb` as native messaging host ⇄ MV3 extension (`extension/`).
+```mermaid
+flowchart LR
+  CLI["hb CLI"] -->|"Unix socket (0600) / Windows named pipe + token"| Host["hb native host"]
+  Host <-->|"Native messaging (stdio)"| Ext["MV3 Extension (extension/)"]
+  Ext --> Browser["Helium chrome.* APIs"]
 
-| | |
+  Browse["hb browse / hb repl (dist/hb-browse)"] -->|"ws://127.0.0.1 + 144-bit token"| Proxy["Multiplexed CDP Proxy (src/cdp-proxy.ts)"]
+  Host -.->|"starts & owns"| Proxy
+  Proxy <-->|"Single approved DevTools connection"| CDP["Helium DevTools (127.0.0.1:9222)"]
+```
+
+- **Browser control (`hb <command>`):** Talks over a user-private Unix socket (or Windows named pipe guarded by a per-run token) to `hb` running as Helium's native messaging host, which relays JSON messages to the MV3 extension.
+- **Page automation (`hb browse`, `hb repl`):** Runs the vendored Apache-2.0 browse client (`vendor/browse-core`, built as `dist/hb-browse`) against the multiplexed DevTools proxy hosted inside the native host. Each Helium profile gets its own isolated instance directory under `hb`'s state folder.
+
+<details>
+<summary>Project layout</summary>
+
+| Path | Role |
 |---|---|
-| `src/main.ts` | entry, CLI dispatch |
-| `src/host.ts` | native messaging host ⇄ socket relay, starts the DevTools proxy |
-| `src/cdp-proxy.ts` | one DevTools connection to Helium, multiplexed for every browse session |
-| `src/browse.ts` | `hb browse` / `hb repl` → `dist/hb-browse`, data in `~/Library/Application Support/helium-bridge` |
-| `src/hooks.ts` | `hb on`, `hb hooks` (event/at/every hooks, rewrite/block → declarativeNetRequest), LaunchAgent |
-| `src/scripts.ts` | userscripts → `extension/userscripts/*.js` + `chrome.scripting.registerContentScripts` |
-| `src/data.ts` | history, report, bookmarks, downloads |
-| `src/skills.ts` | the agent skill (`skills/helium`), built into the binary; `hb skills install` |
-| `src/setup.ts` | setup, doctor |
-| `src/platform.ts` | paths and IPC per system (unix socket or Windows named pipe) |
-| `scripts/patch-vendor.sh` | hb's changes to the browse client: no telemetry or feedback reports, renamed |
-| `scripts/pack-extension.sh` | maintainer: sign `extension/` into `release/helium-bridge.crx` (needs the private key) |
+| `src/main.ts` | Entry point and CLI dispatch |
+| `src/host.ts` | Native messaging host ⇄ socket relay; starts the DevTools proxy |
+| `src/cdp-proxy.ts` | Single DevTools connection to Helium, multiplexed across browse sessions |
+| `src/browse.ts` | `hb browse` / `hb repl` launcher (`dist/hb-browse`) and `hb cdp-url` |
+| `src/hooks.ts` | `hb on`, `hb hooks`, `declarativeNetRequest` rewrite/block rules, login autostart |
+| `src/scripts.ts` | Userscript parser, Bun bundler, and sync (`files` or `chrome.userScripts`) |
+| `src/data.ts` | History, markdown browsing report, bookmarks, downloads |
+| `src/skills.ts` | Embedded agent skill (`skills/helium`) and `hb skills` / `hb guide` |
+| `src/setup.ts` | `hb setup`, `hb doctor`, `hb uninstall` |
+| `src/platform.ts` | OS-specific state/config/log/profile paths and IPC transport |
+| `extension/` | MV3 extension source (`manifest.json`, `background.js`) |
+| `release/` | Signed `helium-bridge.crx` and SHA-256 metadata (`extension.json`) |
+| `vendor/browse-core/` | Vendored Apache-2.0 browse client (telemetry, feedback, and upstream branding removed) |
+| `scripts/` | `patch-vendor.sh`, `patch-help.py`, and maintainer `pack-extension.sh` |
 
-## Tests
-
-    bun test                 # unit and integration: patterns, hook rules, userscript headers, paths,
-                             # the native host and the DevTools proxy (no Helium needed; runs in CI on
-                             # macOS, Linux and Windows)
-    bun run test:browse      # 153 checks of `hb browse` against a real, throwaway Helium (local only)
-
-## Maintaining
-
-- The extension's ID comes from `key` in its manifest; packages are signed with the matching private key,
-  `extension-key.pem`, which is never committed. **Lose it and no update can be signed for the same ID**: keep a
-  copy off this machine. After changing `extension/`, bump its version and run `scripts/pack-extension.sh`.
-- Updating the browse client: replace `vendor/browse-core` with the upstream `plugins/cli/ts` folder (tests,
-  node_modules and dist left out), run `scripts/patch-vendor.sh`, then `bun run build` and both test suites.
-  Update the commit in `NOTICE`.
+</details>
 
 ## Security
 
-- **Who can drive the browser:** only programs running as you. The socket (`hb.sock`), the request token
-  (`hb.token`) and the DevTools address (`cdp.json`) live in hb's private folder (0700, files 0600); on Windows
-  the pipe is guarded by the token. The DevTools proxy listens on 127.0.0.1, refuses anything a browser sends
-  (an `Origin` header) or a foreign `Host`, and needs a 144-bit token in the path.
-- **Helium's own endpoint** (127.0.0.1:9222) is open to every local program, which is why Helium asks you to
-  allow each connection. hb connects once when Helium opens: expect exactly one question per launch, and
-  refuse any other.
-- **Hooks get page-controlled text.** `HB_URL` and `HB_TITLE` come from web pages: quote them, never `eval`
-  them. hb runs hook programs directly, never through a shell, and won't load a `hooks.json` others can write.
-- **No reports leave the machine:** the vendored browse client's telemetry and feedback are removed.
-- `hb cdp-url` prints a secret: whoever has it controls the browser until Helium restarts.
+- **Local user only:** `hb.sock`, the per-run request token (`hb.token`), and `cdp.json` live in a `0700` per-instance directory with `0600` file permissions. On Windows, every request over the named pipe must present the token.
+- **Browser origin isolation on the CDP proxy:** The proxy binds strictly to `127.0.0.1`, rejects any request with an `Origin` header or foreign `Host` header (blocking cross-site WebSocket and DNS rebinding attacks), and validates a 144-bit token in the URL path using constant-time comparison.
+- **Helium's own DevTools port (`127.0.0.1:9222`):** Chromium exposes this port to any local process, which is why Helium asks before allowing each connection. `hb` connects once at startup — expect one prompt per launch and refuse unexpected prompts.
+- **Untrusted page data in hooks:** `HB_URL` and `HB_TITLE` come from web pages — quote them and never `eval` them. `hb` spawns hook executables directly without a shell and refuses to load a `hooks.json` or config directory writable by other users.
+- **No telemetry:** Telemetry, feedback reporting, and repository star prompts are stripped from the vendored browse client (verified in CI by `scripts/patch-vendor.sh`).
+- **Treat `hb cdp-url` as a secret:** Anyone with that URL can control Helium until Helium restarts.
 
-## Notes (Helium 0.23.3.1 / Chromium 159)
+## Development and tests
 
-- Helium allows remote debugging on the default profile; the `devtools.remote_debugging.user-enabled` pref
-  (helium://inspect/#remote-debugging) makes it listen on 127.0.0.1:9222 on every launch, Dock included, and it
-  asks the user to allow each new connection. Headless Helium can't ask, so it refuses.
-- MV2 still loads and blocking webRequest works, but MV2 lacks tabGroups/scripting → MV3; rewrite/block use DNR
-  (rules without `resourceTypes` skip main_frame, so block rules list every type).
-- A package that isn't from the store installs only as an external extension (a downloaded .crx is refused:
-  `CRX_REQUIRED_PROOF_MISSING`). Installed that way the extension can't read files hb writes, so userscripts go
-  through `chrome.userScripts` and need "Allow user scripts" turned on once for Helium Bridge.
-- Not reachable from an extension: Helium's settings, themes beyond colors, its own UI.
+```sh
+bun install
+bun run typecheck       # TypeScript checks
+bun test                # 42 unit & integration tests in an isolated temp sandbox (runs in CI)
+bun run build           # compiles dist/hb and dist/hb-browse
+bun run test:browse     # 153 live checks of `hb browse` against a throwaway Helium (local only)
+```
+
+<details>
+<summary>Maintaining: signing key, updating the browse client, and Helium internals</summary>
+
+### Extension signing key
+The extension ID is derived from the public `key` in `extension/manifest.json`. Releases in `release/helium-bridge.crx` are signed with the matching private key (`extension-key.pem`), which is gitignored and never committed. **Keep an offline backup of `extension-key.pem`:** if it is lost, no future `.crx` update can be signed for the same extension ID. After editing `extension/`, bump the version in `extension/manifest.json` and run:
+
+```sh
+scripts/pack-extension.sh
+```
+
+### Updating `vendor/browse-core`
+Replace `vendor/browse-core` with the upstream `plugins/cli/ts` directory (excluding its `tests`, `node_modules`, and `dist`), run `scripts/patch-vendor.sh`, run `bun run build` and both test suites, and update the upstream commit hash in `NOTICE` and `vendor/browse-core/UPSTREAM`.
+
+### Helium notes (tested on Helium 0.23.3.1 / Chromium 159)
+- Helium allows remote debugging on the default profile via `devtools.remote_debugging.user-enabled` (`helium://inspect/#remote-debugging`), which listens on `127.0.0.1:9222` across launches and prompts once per connection. Headless Helium cannot show that prompt and refuses connections unless started with a plain `--remote-debugging-port`.
+- MV3 is required for `tabGroups` and `scripting`; URL rewrite/block rules use `declarativeNetRequest` (block rules explicitly list every resource type so `main_frame` is included).
+- Non-store `.crx` files are only accepted through Chromium's external-extensions mechanism (a directly dropped `.crx` fails with `CRX_REQUIRED_PROOF_MISSING`).
+- Extension APIs cannot access Helium's internal settings UI or themes beyond tab/window colors.
+
+</details>
 
 ## License
 
-Apache-2.0 (see `LICENSE`). The browse client in `vendor/browse-core` is derived from another Apache-2.0
-project; `NOTICE` names it and lists what was changed. helium-bridge is not affiliated with Helium.
+Licensed under the Apache License, Version 2.0 (see [LICENSE](LICENSE)).
+
+The browse client in `vendor/browse-core` and the skill references in `skills/helium/references` are derived from an Apache-2.0 upstream project; [NOTICE](NOTICE) names it, records the upstream commit, and lists what `helium-bridge` changed. `helium-bridge` is an independent project and is not affiliated with Helium.
