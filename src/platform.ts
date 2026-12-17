@@ -4,7 +4,7 @@
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { existsSync, readlinkSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readlinkSync, readFileSync, realpathSync, writeFileSync, copyFileSync, renameSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
 export const MAC = process.platform === "darwin";
@@ -87,17 +87,65 @@ export function parentHeliumData(): string {
 
 export const EXE = WIN ? ".exe" : "";
 
+// The pid of the Helium that owns this data folder, from Chromium's SingletonLock symlink.
+export function heliumPid(dataDir = HELIUM_DATA): number | null {
+  if (WIN) return null;
+  try {
+    const pid = Number(readlinkSync(join(dataDir, "SingletonLock")).split("-").pop());
+    return pid > 0 ? pid : null;
+  } catch { return null; }
+}
+
 // Is the Helium that owns this data folder running? Chromium keeps a lock there while it is.
 export function heliumRunning(dataDir = HELIUM_DATA): boolean {
   if (WIN) return existsSync(join(dataDir, "lockfile"));
   try {
-    const pid = Number(readlinkSync(join(dataDir, "SingletonLock")).split("-").pop());
+    const pid = heliumPid(dataDir);
     if (!pid) return false;
     process.kill(pid, 0);
     return true;
   } catch (e: any) {
     return e?.code === "EPERM";
   }
+}
+
+// Helium's legacy remote debugging switch (helium://inspect/#remote-debugging) causes a per-launch
+// "allow remote debugging?" prompt. hb's extension bridge doesn't need it, so hb turns it off.
+export function remoteDebuggingPref(dataDir = HELIUM_DATA): boolean | undefined {
+  const f = join(dataDir, "Local State");
+  if (!existsSync(f)) return undefined;
+  try {
+    const j = JSON.parse(readFileSync(f, "utf8"));
+    return j?.devtools?.remote_debugging?.["user-enabled"];
+  } catch { return undefined; }
+}
+
+export function heliumHasFlag(flag: string, dataDir = HELIUM_DATA): boolean {
+  if (WIN) return false;
+  const pid = heliumPid(dataDir);
+  if (!pid) return false;
+  try {
+    const r = spawnSync(MAC ? "/bin/ps" : "ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" });
+    if (r.status !== 0) return false;
+    return (r.stdout ?? "").split(/\s+/).includes(flag);
+  } catch { return false; }
+}
+
+export function setRemoteDebugging(dataDir: string, enabled: boolean): string {
+  const f = join(dataDir, "Local State");
+  const j = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : {};
+  const cur = j?.devtools?.remote_debugging?.["user-enabled"];
+  if (enabled && cur === true) return "already on";
+  if (!enabled && cur !== true) return "off";
+  if (existsSync(f)) copyFileSync(f, `${f}.hb-backup-${Date.now()}`);
+  j.devtools ??= {};
+  j.devtools.remote_debugging ??= {};
+  j.devtools.remote_debugging["user-enabled"] = enabled;
+  // whole file or nothing: Helium reads this at launch
+  const tmp = `${f}.hb-tmp-${process.pid}`;
+  writeFileSync(tmp, JSON.stringify(j), { mode: 0o600, flag: "wx" });
+  renameSync(tmp, f);
+  return enabled ? "turned on" : "turned off";
 }
 
 // How Helium's own pages are addressed in messages to the user

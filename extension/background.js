@@ -188,14 +188,8 @@ const methods = {
 // ---------- more methods ----------
 
 // Only files hb wrote into userscripts/ are ever injected, never the extension's own code.
-async function scriptMode() {
-  return (await chrome.management.getSelf()).installType === "development" ? "files" : "api";
-}
-function userScriptsApi() {
-  if (!chrome.userScripts)
-    throw new Error('turn on "Allow user scripts" for Helium Bridge (helium://extensions, Details), then run: hb scripts sync');
-  return chrome.userScripts;
-}
+// hb copies them into the extension's folder (repo folder or installed package folder), so they register
+// through chrome.scripting without needing the optional "Allow user scripts" toggle / userScripts permission.
 function userscriptFile(file) {
   if (!/^userscripts\/[A-Za-z0-9_]+\.js$/.test(String(file))) throw new Error(`not a userscript file: ${file}`);
   return file;
@@ -204,15 +198,10 @@ function userscriptFile(file) {
 Object.assign(methods, {
   "tabs.pinned": async () => (await chrome.tabs.query({ pinned: true })).map(tabView),
 
-  // Userscripts: files live in extension/userscripts/, hb writes them and sends the registry.
-  // Userscripts. Loaded from a folder (development) hb writes files into userscripts/ and they register as
-  // content scripts. Installed as a package the folder can't be written, so the code comes in the request and
-  // goes through chrome.userScripts, which the user allows for this extension once.
-  "scripts.mode": async () => ({ mode: await scriptMode(), userScripts: !!chrome.userScripts }),
+  "scripts.mode": async () => ({ mode: "files" }),
   "scripts.clear": async () => {
     const old = (await chrome.scripting.getRegisteredContentScripts()).filter((s) => s.id.startsWith("us_")).map((s) => s.id);
     if (old.length) await chrome.scripting.unregisterContentScripts({ ids: old });
-    if (chrome.userScripts) await chrome.userScripts.unregister();
     return { cleared: true };
   },
   "scripts.add": async (s) => {
@@ -221,24 +210,15 @@ Object.assign(methods, {
       id: s.id, matches: s.matches, excludeMatches: s.excludeMatches?.length ? s.excludeMatches : undefined,
       runAt: s.runAt ?? "document_end", allFrames: s.allFrames ?? true,
     };
-    if ((await scriptMode()) === "files") {
-      await chrome.scripting.registerContentScripts([{ ...common, js: [userscriptFile(s.file)], world: s.world ?? "MAIN", persistAcrossSessions: true }]);
-    } else {
-      await userScriptsApi().register([{ ...common, js: [{ code: String(s.code) }], world: s.world === "ISOLATED" ? "USER_SCRIPT" : "MAIN" }]);
-    }
+    await chrome.scripting.registerContentScripts([
+      { ...common, js: [userscriptFile(s.file)], world: s.world ?? "MAIN", persistAcrossSessions: true },
+    ]);
     return { id: s.id };
   },
-  "scripts.registered": async () => [
-    ...(await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id),
-    ...(chrome.userScripts ? (await chrome.userScripts.getScripts()).map((s) => s.id) : []),
-  ],
-  "scripts.inject": async ({ tab, file, code, world = "MAIN" }) => {
+  "scripts.registered": async () => (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id),
+  "scripts.inject": async ({ tab, file, world = "MAIN" }) => {
     const tabId = await resolveTab(tab);
-    if ((await scriptMode()) === "files") {
-      await chrome.scripting.executeScript({ target: { tabId, allFrames: false }, files: [userscriptFile(file)], world });
-    } else {
-      await userScriptsApi().execute({ target: { tabId }, js: [{ code: String(code) }], world: world === "ISOLATED" ? "USER_SCRIPT" : "MAIN" });
-    }
+    await chrome.scripting.executeScript({ target: { tabId, allFrames: false }, files: [userscriptFile(file)], world });
     return { injected: true, tabId };
   },
 

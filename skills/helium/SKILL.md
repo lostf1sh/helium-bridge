@@ -62,4 +62,4 @@ Script API and every command: `references/script.md`, `references/commands.md`, 
   ]}
   ```
   Rewrite templates: `{url} {scheme} {host} {path} {query} {hash}`. Rewrite/block act before the page loads and need `hb hooks run` (or the LaunchAgent) to have synced them once; they persist in the extension.
-- Userscripts: `hb scripts new NAME` → `NAME.user.ts`; `hb scripts test FILE URL`; `hb scripts install FILE` (a .user.js from Violentmonkey/Tampermonkey works; .ts is bundled); `hb scripts list|uninstall NAME|rebuild`. Keys: @match @exclude-match @include @exclude @run-at @inject-into @noframes; no GM_* APIs. If hb says to turn on "Allow user scripts", the user does that once on Helium Bridge's Details page in helium://extensions, then `hb scripts sync`.
+- Userscripts: `hb scripts new NAME` → `NAME.user.ts`; `hb scripts test FILE URL`; `hb scripts install FILE` (a .user.js from Violentmonkey/Tampermonkey works; .ts is bundled); `hb scripts list|uninstall NAME|rebuild`. Keys: @match @exclude-match @include @exclude @run-at @inject-into @noframes; no GM_* APIs. Userscripts register through `chrome.scripting`; there is no "Allow user scripts" toggle to enable.

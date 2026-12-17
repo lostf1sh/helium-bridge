@@ -52,7 +52,7 @@ Data
 
 Plumbing
   hb setup [--dev] [--remote]   register with Helium (run once; --dev: unpacked; --remote: legacy port 9222)
-  hb launch [--restart] [--install-app|--uninstall-app]  start Helium silently (no debugger bar during hb browse)
+  hb launch [--restart] [--install-login|--uninstall-login]  start normal Helium with --silent-debugger-extension-api
   hb update [--check] [--force] pull latest changes, rebuild, and refresh setup/skills/services
   hb uninstall                  take back what setup did
   hb doctor                     check the pieces

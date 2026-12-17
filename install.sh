@@ -87,8 +87,9 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) say "Add ~/.local/bin to your PA
 echo
 if [ "$os" = Darwin ]; then
   say "Last step: open (or restart) Helium, click \"Action Required\" at the top right and enable Helium Bridge."
-  echo "Optional: run \`hb launch --install-app\` if you also want to hide Chrome's temporary debugger bar during \`hb browse\`."
+  echo "Helium.app stays untouched (Keychain-safe). At login it starts with --silent-debugger-extension-api via a LaunchAgent; run \`hb launch\` now or \`hb launch --uninstall-login\` to remove autostart."
 else
   say "Last step, once: helium://extensions → Developer mode → Load unpacked → $root/extension"
+  echo "hb setup added --silent-debugger-extension-api to helium-browser-flags.conf to keep the debugger bar hidden during \`hb browse\`."
 fi
 echo "Then check everything with:  hb doctor"

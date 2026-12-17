@@ -35,7 +35,7 @@ cd helium-bridge
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The installer builds `hb` (asking first before installing [Bun](https://bun.sh)), registers the native messaging host with Helium, puts `hb` on your `PATH` (`~/.local/bin/hb` on macOS/Linux), and installs the `helium` skill for any coding agent it finds.
+The installer builds `hb` (asking first before installing [Bun](https://bun.sh)), registers the native messaging host with Helium, turns off Helium's legacy remote-debugging switch, puts `hb` on your `PATH` (`~/.local/bin/hb` on macOS/Linux), and installs the `helium` skill for any coding agent it finds. Helium.app itself is never modified (on macOS that would break its code signature and Keychain access).
 
 ### Finish setup in Helium (once)
 
@@ -52,7 +52,7 @@ hb doctor
 No remote debugging port (`9222`), no per-launch *"allow remote debugging?"* prompt, and no *"controlled by automated test software"* banner. `hb browse` relays CDP through the extension's `chrome.debugger` API only while a session is attached, and detaches automatically when idle.
 
 > [!TIP]
-> While `hb browse` is actively attached to a tab, Chromium shows a temporary *"Helium Bridge" started debugging this browser* bar (which disappears automatically a few seconds after the session closes or goes idle). To hide even that bar, launch Helium with `hb launch` (uses Chromium's `--silent-debugger-extension-api` flag), or run `hb launch --install-app` once to add a **Helium (hb)** Spotlight/Dock launcher on macOS (or configure `~/.config/helium-browser-flags.conf` on Linux).
+> While `hb browse` is actively attached to a tab, Chromium shows a temporary *"Helium Bridge" started debugging this browser* bar (which disappears automatically a few seconds after the session closes or goes idle). Chromium only hides that bar when Helium is launched with `--silent-debugger-extension-api`: on macOS `hb setup` installs a login LaunchAgent (`dev.hb.launch`) that opens the untouched normal Helium.app with that flag at login; run `hb launch` / `hb launch --restart` to launch that way right now, or `hb launch --install-login` / `--uninstall-login` to manage autostart. On Linux `hb setup` adds the flag to `~/.config/helium-browser-flags.conf`. macOS app bundles are intentionally left signed and untouched — replacing the executable breaks Keychain and TCC permissions. `--no-launcher` skips the autostart setup.
 
 To remove the native host, external extension registration, and `PATH` link later, run `hb uninstall`.
 
@@ -153,7 +153,7 @@ hb scripts list
 ```
 
 > [!NOTE]
-> When the extension is installed as a signed package rather than loaded unpacked, userscripts run through `chrome.userScripts`. Turn on **Allow user scripts** once on Helium Bridge's Details page in `helium://extensions`, then run `hb scripts sync`.
+> Userscripts are registered with `chrome.scripting`; hb writes the built files into the extension's `userscripts/` folder (both for an unpacked extension and a packaged install). There is no **Allow user scripts** toggle to turn on.
 
 ### History, reports, bookmarks, and downloads
 
@@ -215,9 +215,9 @@ flowchart LR
 | `src/host.ts` | Native messaging host ⇄ socket relay; starts the DevTools proxy |
 | `src/cdp-proxy.ts` | Multiplexed local CDP proxy over the extension's `chrome.debugger` relay (or opt-in lazy remote debugging) |
 | `src/browse.ts` | `hb browse` / `hb repl` launcher (`dist/hb-browse`) and `hb cdp-url` |
-| `src/launch.ts` | `hb launch` optional silent launcher (`--silent-debugger-extension-api`) and macOS/Linux launcher helpers |
+| `src/launch.ts` | `hb launch` (`--silent-debugger-extension-api`) and Linux flags helper |
 | `src/hooks.ts` | `hb on`, `hb hooks`, `declarativeNetRequest` rewrite/block rules, login autostart |
-| `src/scripts.ts` | Userscript parser, Bun bundler, and sync (`files` or `chrome.userScripts`) |
+| `src/scripts.ts` | Userscript parser, Bun bundler, and sync (`chrome.scripting` files, no extra permission) |
 | `src/data.ts` | History, markdown browsing report, bookmarks, downloads |
 | `src/skills.ts` | Embedded agent skill (`skills/helium`) and `hb skills` / `hb guide` |
 | `src/setup.ts` | `hb setup`, `hb doctor`, `hb uninstall` |
@@ -265,7 +265,7 @@ Replace `vendor/browse-core` with the upstream `plugins/cli/ts` directory (exclu
 ### Helium notes (tested on Helium 0.23.3.1 / Chromium 159)
 - `hb browse` uses `chrome.debugger` via `extension/cdp-relay.js`, avoiding Chromium's per-launch remote debugging prompt and *"controlled by automated test software"* banner while leaving port `9222` closed. Optional legacy remote debugging (`devtools.remote_debugging.user-enabled`, `helium://inspect/#remote-debugging`) remains available via `hb setup --remote` and `HB_CDP_MODE=remote` (connecting lazily on first use).
 - `chrome.debugger` cannot attach to internal `helium://` / `chrome://` pages; all regular web pages work. `DOM.setFileInputFiles`, `Browser.setDownloadBehavior`, `Animation.setPlaybackRate`, and clipboard read/write are bridged cleanly in `src/cdp-proxy.ts` and `extension/cdp-relay.js`.
-- MV3 is required for `tabGroups` and `scripting`; URL rewrite/block rules use `declarativeNetRequest` (block rules explicitly list every resource type so `main_frame` is included).
+- MV3 is required for `tabGroups` and `scripting`; userscripts use `chrome.scripting` with files under `userscripts/`, so the extension doesn't request `userScripts` and never shows the *Allow user scripts* toggle. URL rewrite/block rules use `declarativeNetRequest` (block rules explicitly list every resource type so `main_frame` is included).
 - Non-store `.crx` files are only accepted through Chromium's external-extensions mechanism (a directly dropped `.crx` fails with `CRX_REQUIRED_PROOF_MISSING`).
 - Extension APIs cannot access Helium's internal settings UI or themes beyond tab/window colors.
 

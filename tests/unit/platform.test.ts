@@ -1,8 +1,11 @@
 import { assertSandboxed } from "./sandbox";
 import { expect, test, describe } from "bun:test";
-import { mkdirSync, symlinkSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { instanceDir, sockPath, tokenFile, cdpFile, heliumRunning, parentHeliumData, STATE_DIR, HELIUM_DATA, WIN } from "../../src/platform";
+import {
+  instanceDir, sockPath, tokenFile, cdpFile, heliumRunning, parentHeliumData, STATE_DIR, HELIUM_DATA, WIN,
+  remoteDebuggingPref, setRemoteDebugging,
+} from "../../src/platform";
 
 test("the tests run in their sandbox", () => {
   assertSandboxed(STATE_DIR, HELIUM_DATA, instanceDir());
@@ -38,4 +41,16 @@ test("a profile folder with no lock isn't a running Helium", () => {
 
 test("HB_HELIUM_DATA decides the host's profile folder", () => {
   expect(parentHeliumData()).toBe(HELIUM_DATA);
+});
+
+test("turning off Helium's legacy remote debugging switch keeps a backup and is idempotent", () => {
+  assertSandboxed(HELIUM_DATA);
+  const f = join(HELIUM_DATA, "Local State");
+  writeFileSync(f, JSON.stringify({ devtools: { remote_debugging: { "user-enabled": true } }, keep: 1 }));
+  expect(remoteDebuggingPref(HELIUM_DATA)).toBe(true);
+  expect(setRemoteDebugging(HELIUM_DATA, false)).toBe("turned off");
+  expect(remoteDebuggingPref(HELIUM_DATA)).toBe(false);
+  expect(JSON.parse(readFileSync(f, "utf8")).keep).toBe(1);
+  expect(readdirSync(HELIUM_DATA).some((n) => n.startsWith("Local State.hb-backup-"))).toBe(true);
+  expect(setRemoteDebugging(HELIUM_DATA, false)).toBe("off");
 });

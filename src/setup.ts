@@ -1,13 +1,14 @@
 // hb setup / hb doctor: wire hb into the Helium you use.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, symlinkSync, lstatSync, unlinkSync, readlinkSync, renameSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, symlinkSync, lstatSync, unlinkSync, readlinkSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { EXT_ID, EXT_DIR, HOST_NAME, HELIUM_DATA, STATE_DIR, ROOT, SELF, SOCK, IS_COMPILED, HbError, request, takeOpt, takeFlag } from "./common";
-import { WIN, LINUX, heliumRunning, EXTENSIONS_PAGE } from "./platform";
+import { MAC, WIN, LINUX, heliumRunning, EXTENSIONS_PAGE, remoteDebuggingPref, setRemoteDebugging, heliumHasFlag } from "./platform";
 import { BROWSE_BIN, devtoolsEndpoint, sharedEndpoint, endpointAlive } from "./browse";
+import { SILENT_FLAG, installLinuxFlag, installMacLoginAgent, uninstallMacLoginAgent } from "./launch";
 
 // Tells Helium where the native host is. macOS and Linux: a manifest in the profile's NativeMessagingHosts.
 // Windows: Chromium reads the manifest's path from the registry.
@@ -37,32 +38,6 @@ function hostRegistered(): boolean {
     file = m[1].trim();
   }
   try { return JSON.parse(readFileSync(file, "utf8")).path === SELF; } catch { return false; }
-}
-
-function remoteDebuggingPref(dataDir: string): boolean | undefined {
-  const f = join(dataDir, "Local State");
-  if (!existsSync(f)) return undefined;
-  try {
-    const j = JSON.parse(readFileSync(f, "utf8"));
-    return j?.devtools?.remote_debugging?.["user-enabled"];
-  } catch { return undefined; }
-}
-
-function setRemoteDebugging(dataDir: string, enabled: boolean): string {
-  const f = join(dataDir, "Local State");
-  const j = existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : {};
-  const cur = j?.devtools?.remote_debugging?.["user-enabled"];
-  if (enabled && cur === true) return "already on";
-  if (!enabled && cur !== true) return "off";
-  if (existsSync(f)) copyFileSync(f, `${f}.hb-backup-${Date.now()}`);
-  j.devtools ??= {};
-  j.devtools.remote_debugging ??= {};
-  j.devtools.remote_debugging["user-enabled"] = enabled;
-  // whole file or nothing: Helium reads this at launch
-  const tmp = `${f}.hb-tmp-${process.pid}`;
-  writeFileSync(tmp, JSON.stringify(j), { mode: 0o600, flag: "wx" });
-  renameSync(tmp, f);
-  return enabled ? "turned on" : "turned off";
 }
 
 function linkIntoPath() {
@@ -144,6 +119,7 @@ function extensionStep(dataDir: string, dev: boolean): string {
 export async function setup(args: string[]) {
   const dev = takeFlag(args, "--dev");
   const remote = takeFlag(args, "--remote");
+  const noLauncher = takeFlag(args, "--no-launcher");
   const dataDir = takeOpt(args, "--profile") ?? HELIUM_DATA;
   const steps: string[] = [];
   steps.push(`native host: ${writeHostManifest(dataDir)}`);
@@ -169,6 +145,19 @@ export async function setup(args: string[]) {
   }
 
   steps.push(extensionStep(dataDir, dev));
+
+  // Persist --silent-debugger-extension-api for normal Helium launches without touching Helium.app:
+  // macOS gets a login LaunchAgent that runs `hb launch --restart`; Linux gets the flags conf.
+  if (!remote && !noLauncher && dataDir === HELIUM_DATA) {
+    if (MAC) {
+      const { file, changed } = installMacLoginAgent();
+      steps.push(`login autostart: ${file} (${changed ? "installed" : "already installed"}; normal Helium.app opens with ${SILENT_FLAG} at login)`);
+    } else if (LINUX) {
+      const { file, changed } = installLinuxFlag();
+      steps.push(`silent launcher: ${changed ? "added" : "already has"} ${SILENT_FLAG} in ${file}`);
+    }
+  }
+
   console.log(steps.map((s) => `• ${s}`).join("\n"));
 }
 
@@ -185,6 +174,7 @@ export async function uninstall(args: string[]) {
     const link = join(homedir(), ".local/bin/hb");
     try { if (lstatSync(link).isSymbolicLink() && readlinkSync(link) === SELF) { unlinkSync(link); done.push(`command: removed ${link}`); } } catch {}
   }
+  if (MAC && uninstallMacLoginAgent()) done.push("login autostart: removed (dev.hb.launch)");
   done.push("left in place: hb's state folder, the agent skills (hb skills uninstall), hooks at login (hb hooks uninstall)");
   console.log(done.map((s) => `• ${s}`).join("\n"));
 }
@@ -216,6 +206,9 @@ export async function doctor() {
   lines.push(WIN ? "· browse client: not on Windows yet (hb eval, hb shot and hb cdp-url work)" : `${ok(existsSync(BROWSE_BIN))} browse client (${BROWSE_BIN})`);
   if (remoteDebuggingPref(HELIUM_DATA) === true && process.env.HB_CDP_MODE !== "remote") {
     lines.push("· tip: Helium's remote debugging switch is still on (causes startup prompts and the 'automated test software' banner); turn it off in helium://inspect/#remote-debugging or quit Helium and run `hb setup`");
+  }
+  if (MAC && running && process.env.HB_CDP_MODE !== "remote" && !heliumHasFlag(SILENT_FLAG)) {
+    lines.push(`· tip: this Helium wasn't started with ${SILENT_FLAG}, so hb browse shows Chromium's temporary debugger bar; quit it and run \`hb launch\` to hide the bar (Helium.app is never modified)`);
   }
   console.log(lines.join("\n"));
   if (!(hostOk && bridge && ep)) process.exitCode = 1;

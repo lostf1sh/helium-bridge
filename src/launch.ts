@@ -1,17 +1,18 @@
-// hb launch: optional silent launcher for Helium (--silent-debugger-extension-api).
+// hb launch: start Helium with --silent-debugger-extension-api.
 //
 // Helium Bridge uses chrome.debugger (zero startup prompts, zero "automated test software" banner).
 // While hb browse is actively attached to a tab, Chromium still displays a temporary
 // `"Helium Bridge" started debugging this browser` bar unless Helium was launched with its
-// official --silent-debugger-extension-api flag. `hb launch` starts Helium with that flag,
-// and `--install-app` creates a Dock/Spotlight launcher (macOS) or updates helium-browser-flags.conf (Linux).
+// official --silent-debugger-extension-api flag. hb never modifies Helium.app (that would break its
+// macOS code signature and Keychain access); `hb launch` starts the untouched normal Helium.app with the
+// flag, and on Linux `hb setup` adds the flag to helium-browser-flags.conf.
 
-import { existsSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, chmodSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync, readFileSync, chmodSync, rmSync, unlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { homedir } from "node:os";
 import { spawn, spawnSync } from "node:child_process";
-import { HbError, takeFlag } from "./common";
-import { MAC, LINUX, WIN, heliumRunning } from "./platform";
+import { HELIUM_DATA, SELF, HbError, takeFlag } from "./common";
+import { MAC, LINUX, WIN, heliumRunning, heliumPid, remoteDebuggingPref, setRemoteDebugging } from "./platform";
 
 export const SILENT_FLAG = "--silent-debugger-extension-api";
 
@@ -45,7 +46,8 @@ export function findHeliumApp(): string | null {
   return null;
 }
 
-export function macLauncherPath(home = homedir()): string {
+// Older hb versions made a separate ~/Applications/Helium (hb).app; remove it on request.
+export function legacyMacLauncherPath(home = homedir()): string {
   return join(home, "Applications", "Helium (hb).app");
 }
 
@@ -54,54 +56,57 @@ export function linuxFlagsPath(home = homedir()): string {
   return join(cfg, "helium-browser-flags.conf");
 }
 
-function escapeShellSingle(s: string): string {
-  return `'${s.replace(/'/g, `'\\''`)}'`;
+// macOS login autostart: launchd runs `hb launch --restart` at login, which opens the untouched
+// normal Helium.app with --silent-debugger-extension-api. No separate app, no changes to Helium.app.
+const LOGIN_AGENT = "dev.hb.launch";
+const xmlEscape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+export function macLoginAgentPath(home = homedir()): string {
+  return join(home, "Library", "LaunchAgents", `${LOGIN_AGENT}.plist`);
 }
 
-export function installMacLauncher(heliumApp: string, dest = macLauncherPath()): string {
-  const contents = join(dest, "Contents");
-  const macos = join(contents, "MacOS");
-  const resources = join(contents, "Resources");
-  mkdirSync(macos, { recursive: true });
-  mkdirSync(resources, { recursive: true });
-
-  const iconSrc = join(heliumApp, "Contents", "Resources", "app.icns");
-  const hasIcon = existsSync(iconSrc);
-  if (hasIcon) copyFileSync(iconSrc, join(resources, "app.icns"));
-
-  const plist = `<?xml version="1.0" encoding="UTF-8"?>
+export function macLoginAgentPlist(self = SELF, log = join(homedir(), "Library/Logs/hb-launch.log")): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleDevelopmentRegion</key>
-  <string>en</string>
-  <key>CFBundleDisplayName</key>
-  <string>Helium (hb)</string>
-  <key>CFBundleExecutable</key>
-  <string>launch</string>
-  <key>CFBundleIdentifier</key>
-  <string>net.imput.helium.hb-launcher</string>
-  <key>CFBundleName</key>
-  <string>Helium (hb)</string>
-  <key>CFBundlePackageType</key>
-  <string>APPL</string>
-  <key>CFBundleShortVersionString</key>
-  <string>1.0</string>
-  <key>LSUIElement</key>
-  <true/>${hasIcon ? "\n  <key>CFBundleIconFile</key>\n  <string>app</string>" : ""}
+  <key>Label</key>
+  <string>${LOGIN_AGENT}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${xmlEscape(self)}</string>
+    <string>launch</string>
+    <string>--restart</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>StandardOutPath</key>
+  <string>${xmlEscape(log)}</string>
+  <key>StandardErrorPath</key>
+  <string>${xmlEscape(log)}</string>
 </dict>
 </plist>
 `;
-  writeFileSync(join(contents, "Info.plist"), plist);
+}
 
-  const script = `#!/bin/sh\nexec /usr/bin/open -a ${escapeShellSingle(heliumApp)} --args ${SILENT_FLAG} "$@"\n`;
-  const bin = join(macos, "launch");
-  writeFileSync(bin, script);
-  chmodSync(bin, 0o755);
+export function installMacLoginAgent(plistPath = macLoginAgentPath(), self = SELF): { file: string; changed: boolean } {
+  mkdirSync(dirname(plistPath), { recursive: true });
+  const content = macLoginAgentPlist(self);
+  const changed = !existsSync(plistPath) || readFileSync(plistPath, "utf8") !== content;
+  if (changed) writeFileSync(plistPath, content);
+  return { file: plistPath, changed };
+}
 
-  const lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
-  if (existsSync(lsregister)) spawnSync(lsregister, ["-f", dest], { stdio: "ignore" });
-  return dest;
+export function uninstallMacLoginAgent(plistPath = macLoginAgentPath()): boolean {
+  if (MAC) {
+    const uid = process.getuid?.();
+    if (uid !== undefined) spawnSync("launchctl", ["bootout", `gui/${uid}/${LOGIN_AGENT}`], { stdio: "ignore" });
+  }
+  if (!existsSync(plistPath)) return false;
+  unlinkSync(plistPath);
+  return true;
 }
 
 export function installLinuxFlag(flagsFile = linuxFlagsPath()): { file: string; changed: boolean } {
@@ -126,8 +131,15 @@ export function uninstallLinuxFlag(flagsFile = linuxFlagsPath()): boolean {
 }
 
 async function quitHelium(): Promise<void> {
+  // SIGTERM to the profile's own Helium process: unlike `osascript ... quit`, this never triggers
+  // macOS's "Terminal wants to control Helium" Automation permission dialog.
   if (MAC) {
-    spawnSync("osascript", ["-e", 'tell application "Helium" to quit'], { stdio: "ignore" });
+    const pid = heliumPid(HELIUM_DATA);
+    let sent = false;
+    if (pid) {
+      try { process.kill(pid, "SIGTERM"); sent = true; } catch {}
+    }
+    if (!sent) spawnSync("pkill", ["-TERM", "-x", "Helium"], { stdio: "ignore" });
   } else if (WIN) {
     spawnSync("taskkill", ["/IM", "helium.exe"], { stdio: "ignore" });
   } else {
@@ -144,16 +156,28 @@ async function quitHelium(): Promise<void> {
 export async function launch(args: string[]) {
   const installApp = takeFlag(args, "--install-app");
   const uninstallApp = takeFlag(args, "--uninstall-app");
+  const installLogin = takeFlag(args, "--install-login");
+  const uninstallLogin = takeFlag(args, "--uninstall-login");
   const restart = takeFlag(args, "--restart");
   if (args[0] === "--") args.shift();
 
+  if (installLogin) {
+    if (!MAC) throw new HbError("--install-login is macOS-only");
+    const { file, changed } = installMacLoginAgent();
+    console.log(`• login autostart ${changed ? "installed" : "already installed"}: ${file}`);
+    console.log(`• at login the normal Helium.app starts with ${SILENT_FLAG} (for now run \`hb launch\` or \`hb launch --restart\`)`);
+    return;
+  }
+
+  if (uninstallLogin) {
+    if (!MAC) throw new HbError("--uninstall-login is macOS-only");
+    console.log(uninstallMacLoginAgent() ? "• removed login autostart" : "• login autostart wasn't installed");
+    return;
+  }
+
   if (installApp) {
     if (MAC) {
-      const app = findHeliumApp();
-      if (!app) throw new HbError("Helium.app not found in /Applications or ~/Applications (set HELIUM_APP)");
-      const dest = installMacLauncher(app);
-      console.log(`• installed ${dest}`);
-      console.log(`• open "Helium (hb)" from Spotlight, Raycast, or Dock to launch Helium with ${SILENT_FLAG}`);
+      console.log(`• Helium.app is left untouched; start Helium with \`hb launch\` (or use \`hb launch --restart\` if it is already running) to add ${SILENT_FLAG}`);
       return;
     }
     if (LINUX) {
@@ -168,12 +192,12 @@ export async function launch(args: string[]) {
 
   if (uninstallApp) {
     if (MAC) {
-      const dest = macLauncherPath();
-      if (existsSync(dest)) {
-        rmSync(dest, { recursive: true, force: true });
-        console.log(`• removed ${dest}`);
+      const legacy = legacyMacLauncherPath();
+      if (existsSync(legacy)) {
+        rmSync(legacy, { recursive: true, force: true });
+        console.log(`• removed old separate launcher ${legacy}`);
       } else {
-        console.log(`• ${dest} isn't installed`);
+        console.log("• no separate launcher to remove; Helium.app is untouched");
       }
       return;
     }
@@ -203,6 +227,12 @@ export async function launch(args: string[]) {
       );
     }
     await quitHelium();
+  }
+
+  // Make sure Helium doesn't still ask "allow remote debugging?" at startup: hb uses its extension bridge.
+  if (remoteDebuggingPref(HELIUM_DATA) === true) {
+    const state = setRemoteDebugging(HELIUM_DATA, false);
+    if (state !== "off") console.log(`• Helium's legacy remote debugging switch: ${state}`);
   }
 
   const flags = [SILENT_FLAG, ...args];

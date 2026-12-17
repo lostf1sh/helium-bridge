@@ -7,6 +7,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { STATE_DIR, EXT_ID } from "./common";
 import { WIN, instanceDir, sockPath, tokenFile, parentHeliumData } from "./platform";
 import { startCdpProxy, type CdpProxyHandle } from "./cdp-proxy";
+import { restoreUserscriptFiles } from "./scripts";
 
 // Chromium refuses a message from a host over 1 MB and drops the port, so a request that big is refused here.
 const MAX_REQUEST = 1024 * 1024 - 4096;
@@ -78,9 +79,12 @@ export function runHost() {
       buf = buf.subarray(4 + len);
       if (msg === null || typeof msg !== "object") continue;
       if (msg.event) {
-        if (msg.event === "bridge.ready" && msg.data?.cdpBridge && proxy?.mode === "extension") {
-          extensionCdpCapable = true;
-          connectExtensionCdp(proxy.bridgeUrl);
+        if (msg.event === "bridge.ready") {
+          try { restoreUserscriptFiles(dataDir); } catch {}
+          if (msg.data?.cdpBridge && proxy?.mode === "extension") {
+            extensionCdpCapable = true;
+            connectExtensionCdp(proxy.bridgeUrl);
+          }
         }
         for (const s of subscribers) toClient(s, msg);
       } else {
