@@ -1,5 +1,6 @@
 // The shared DevTools connection: several clients over one upstream, each seeing only its own answers and
 // sessions, and nothing a web page could send getting in. "Helium" here is a small WebSocket server.
+import { assertSandboxed } from "./sandbox";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -47,6 +48,7 @@ function client(target = url, headers?: Record<string, string>) {
 }
 
 beforeAll(async () => {
+  assertSandboxed(HELIUM_DATA, cdpFile(HELIUM_DATA));
   writeFileSync(join(HELIUM_DATA, "DevToolsActivePort"), `${helium.port}\n/devtools/browser/fake`);
   proxy = startCdpProxy(() => {}, HELIUM_DATA);
   url = JSON.parse(readFileSync(cdpFile(HELIUM_DATA), "utf8")).ws;

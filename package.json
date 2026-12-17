@@ -7,7 +7,7 @@
     "build:hb": "bun build src/main.ts --compile --outfile dist/hb",
     "build:browse": "cd vendor/browse-core && sh scripts/build.sh --bun-only --out ../../dist/hb-browse",
     "typecheck": "bunx tsc --noEmit -p .",
-    "test": "bun test --preload ./tests/unit/env.ts tests/unit",
+    "test": "bun test",
     "test:browse": "sh tests/browse-smoke.sh"
   },
   "devDependencies": {

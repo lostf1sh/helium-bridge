@@ -1,5 +1,6 @@
 // The native host, started the way Helium starts it (the extension's origin as an argument, pipes on stdin and
 // stdout), with this test playing the extension on one side and hb clients on the other.
+import { assertSandboxed } from "./sandbox";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { connect, type Socket } from "node:net";
@@ -65,6 +66,7 @@ function hb() {
 }
 
 beforeAll(async () => {
+  assertSandboxed(tokenFile(), sockPath());
   host = spawnHost(`chrome-extension://${EXT_ID}/`);
   playExtension();
   for (let i = 0; i < 100 && !existsSync(tokenFile()); i++) await Bun.sleep(50);

@@ -1,7 +1,12 @@
+import { assertSandboxed } from "./sandbox";
 import { expect, test, describe } from "bun:test";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { instanceDir, sockPath, tokenFile, cdpFile, heliumRunning, parentHeliumData, STATE_DIR, HELIUM_DATA, WIN } from "../../src/platform";
+
+test("the tests run in their sandbox", () => {
+  assertSandboxed(STATE_DIR, HELIUM_DATA, instanceDir());
+});
 
 describe("one state folder per Helium", () => {
   test("lives under hb's state folder, the same every time for one profile folder", () => {

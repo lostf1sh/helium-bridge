@@ -1,3 +1,4 @@
+import "./sandbox";
 import { expect, test, describe } from "bun:test";
 import { rewriteRule, blockRule } from "../../src/hooks";
 

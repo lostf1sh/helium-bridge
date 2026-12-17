@@ -25,7 +25,7 @@ jobs:
       - name: Types
         run: bunx tsc --noEmit -p .
       - name: Unit and integration tests
-        run: bun test --preload ./tests/unit/env.ts tests/unit
+        run: bun test
       - name: Build hb
         run: bun build src/main.ts --compile --outfile dist/hb
       - name: Build the browse client

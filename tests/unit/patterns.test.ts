@@ -1,3 +1,4 @@
+import "./sandbox";
 import { describe, expect, test } from "bun:test";
 import { matchPatternRegex, urlMatches, stripUrl, parseParams, HbError } from "../../src/common";
 

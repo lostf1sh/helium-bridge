@@ -1,3 +1,4 @@
+import "./sandbox";
 import { expect, test, describe } from "bun:test";
 import { parseMeta } from "../../src/scripts";
 import { HbError } from "../../src/common";
