@@ -71,18 +71,14 @@ say "Connecting hb to Helium"
 say "Installing the helium skill for your coding agents"
 ./dist/hb skills install --auto
 
-# 7. the extension (Chromium only loads unpacked extensions from its own page)
+# 7. what's left is in hb setup's last line above: on macOS Helium adds the extension itself at its next start
+# and asks to enable it; on Linux it is loaded once from its folder.
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) say "Add ~/.local/bin to your PATH to type hb anywhere";; esac
-cat <<EOF
-
-$(say "Last step, once:")
-  1. Open Helium and go to helium://extensions
-  2. Turn on Developer mode (top right)
-  3. Load unpacked → choose: $root/extension
-
-Then check everything with:  hb doctor
-EOF
+echo
 if [ "$os" = Darwin ]; then
-  open -R "$root/extension/manifest.json" 2>/dev/null || true
-  open -a "$helium" 2>/dev/null || true
+  say "Last step: open (or restart) Helium, click \"Action Required\" at the top right and enable Helium Bridge."
+  echo "Helium then asks once per launch to allow remote debugging: allow it."
+else
+  say "Last step, once: helium://extensions → Developer mode → Load unpacked → $root/extension"
 fi
+echo "Then check everything with:  hb doctor"

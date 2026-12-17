@@ -10,7 +10,7 @@ import { browse, cdpUrl } from "./browse";
 import { scripts } from "./scripts";
 import { on, hooksCmd } from "./hooks";
 import { history, report, bookmarks, downloads } from "./data";
-import { setup, doctor } from "./setup";
+import { setup, doctor, uninstall } from "./setup";
 import { skills } from "./skills";
 
 const HELP = `hb: control Helium from the terminal
@@ -48,7 +48,8 @@ Data
   hb downloads [--limit N] | open|reveal|pause|resume|cancel <id> | get <url> [file]
 
 Plumbing
-  hb setup                      register with Helium (run once)
+  hb setup [--dev]              register with Helium (run once; --dev: load the extension from its folder)
+  hb uninstall                  take back what setup did
   hb doctor                     check the pieces
   hb reload                     reload the extension and its host (after rebuilding hb)
   hb skills [list|install|uninstall|get]   the agent skill, for every coding agent found
@@ -72,6 +73,7 @@ async function cli(args: string[]) {
     case "reload": return print(await request("bridge.reload"));
     case "setup": case "install": return setup(args);
     case "doctor": return doctor();
+    case "uninstall": return uninstall(args);
     case "skills": return skills(args);
     case "call": {
       if (!args[0]) throw new HbError("hb call <method> [params]");

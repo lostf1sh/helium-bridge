@@ -35,9 +35,7 @@ if (($path -split ";") -notcontains $dist) {
 }
 
 Write-Host ""
-Write-Host "Last step, once:" -ForegroundColor White
-Write-Host "  1. Open Helium and go to helium://extensions"
-Write-Host "  2. Turn on Developer mode"
-Write-Host "  3. Load unpacked -> choose: $(Join-Path $root 'extension')"
+Write-Host "Last step: restart Helium, click 'Action Required' at the top right and enable Helium Bridge." -ForegroundColor White
+Write-Host "If it doesn't show up: helium://extensions -> Developer mode -> Load unpacked -> $(Join-Path $root 'extension')"
 Write-Host ""
 Write-Host "Then check everything with:  hb doctor"
