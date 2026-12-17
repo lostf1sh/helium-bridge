@@ -28,7 +28,7 @@ const helium = Bun.serve({
 });
 const emit = (m: Msg) => upstreamSockets[0].send(JSON.stringify(m));
 
-let proxy: { stop(): void };
+let proxy: { stop(): void } | undefined;
 let url = "";
 
 function client(target = url, headers?: Record<string, string>) {
@@ -54,7 +54,7 @@ beforeAll(async () => {
   url = JSON.parse(readFileSync(cdpFile(HELIUM_DATA), "utf8")).ws;
   for (let i = 0; i < 50 && upstreamSockets.length === 0; i++) await Bun.sleep(20);
 });
-afterAll(() => { proxy.stop(); helium.stop(true); });
+afterAll(() => { proxy?.stop(); helium.stop(true); });
 
 describe("the shared DevTools connection", () => {
   test("its address is private and on loopback", () => {

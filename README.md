@@ -6,7 +6,7 @@ that knows all of it.
 
 ## Install
 
-    git clone <this repo> && cd helium-bridge
+    git clone https://github.com/lostf1sh/helium-bridge.git && cd helium-bridge
     ./install.sh                                              # macOS, Linux
     powershell -ExecutionPolicy Bypass -File install.ps1      # Windows
 

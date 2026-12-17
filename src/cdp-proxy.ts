@@ -6,11 +6,11 @@
 //  - browser-level events, and events of sessions nobody claimed, go to every client
 // Clients connect to ws://127.0.0.1:<port>/devtools/browser/<token>, written to cdp.json (0600).
 
-import { existsSync, readFileSync, writeFileSync, unlinkSync, renameSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, chmodSync, readFileSync, writeFileSync, unlinkSync, renameSync } from "node:fs";
+import { join, dirname } from "node:path";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { ServerWebSocket } from "bun";
-import { cdpFile } from "./platform";
+import { cdpFile, WIN } from "./platform";
 
 export const CDP_FILE = cdpFile();
 
@@ -152,6 +152,9 @@ export function startCdpProxy(log: (...a: unknown[]) => void, dataDir: string) {
 
   const url = `ws://127.0.0.1:${server.port}/devtools/browser/${token}`;
   // private from its first byte: written 0600 under a new name, then moved into place
+  const dir = dirname(CDP_FILE);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (!WIN) chmodSync(dir, 0o700);
   const tmp = `${CDP_FILE}.${process.pid}.tmp`;
   try { unlinkSync(tmp); } catch {}
   writeFileSync(tmp, JSON.stringify({ ws: url, pid: process.pid }) + "\n", { mode: 0o600, flag: "wx" });

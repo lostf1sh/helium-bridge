@@ -2,7 +2,7 @@
 # hb installer: builds hb, wires it into Helium and gives every coding agent on this Mac the helium skill.
 #
 #   ./install.sh                 from a clone of this repo
-#   HB_REPO=<git url> sh -c "$(curl -fsSL <raw url>/install.sh)"   clones into ~/.local/share/helium-bridge first
+#   HB_REPO=https://github.com/lostf1sh/helium-bridge.git sh -c "$(curl -fsSL https://raw.githubusercontent.com/lostf1sh/helium-bridge/main/install.sh)"   clones into ~/.local/share/helium-bridge first
 #
 # Safe to run again: it updates what it set up before.
 set -eu
