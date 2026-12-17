@@ -1,0 +1,44 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Types
+        run: bunx tsc --noEmit -p .
+      - name: Unit and integration tests
+        run: bun test --preload ./tests/unit/env.ts tests/unit
+      - name: Build hb
+        run: bun build src/main.ts --compile --outfile dist/hb
+      - name: Build the browse client
+        if: runner.os != 'Windows'
+        run: cd vendor/browse-core && sh scripts/build.sh --bun-only --out ../../dist/hb-browse
+      - name: The binaries start
+        if: runner.os != 'Windows'
+        run: |
+          ./dist/hb --help
+          ./dist/hb skills get | head -n 3
+          ./dist/hb-browse browse --help | head -n 3
+      - name: The vendored client is patched (no upstream name, no upstream version limits)
+        if: runner.os == 'Linux'
+        run: |
+          sh scripts/patch-vendor.sh
+          git diff --exit-code -- vendor/browse-core

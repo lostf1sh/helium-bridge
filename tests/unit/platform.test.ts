@@ -1,0 +1,36 @@
+import { expect, test, describe } from "bun:test";
+import { mkdirSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { instanceDir, sockPath, tokenFile, cdpFile, heliumRunning, parentHeliumData, STATE_DIR, HELIUM_DATA, WIN } from "../../src/platform";
+
+describe("one state folder per Helium", () => {
+  test("lives under hb's state folder, the same every time for one profile folder", () => {
+    expect(instanceDir().startsWith(join(STATE_DIR, "instances"))).toBe(true);
+    expect(instanceDir(HELIUM_DATA)).toBe(instanceDir());
+    expect(instanceDir(HELIUM_DATA + "/")).toBe(instanceDir());
+  });
+  test("two profile folders never share one", () => {
+    expect(instanceDir(join(STATE_DIR, "other-profile"))).not.toBe(instanceDir());
+  });
+  test("a symlinked path is the same Helium", () => {
+    if (WIN) return;
+    const real = join(STATE_DIR, "real-profile"), link = join(STATE_DIR, "link-profile");
+    mkdirSync(real, { recursive: true });
+    symlinkSync(real, link);
+    expect(instanceDir(link)).toBe(instanceDir(real));
+  });
+  test("socket, token and DevTools address sit together", () => {
+    expect(tokenFile()).toBe(join(instanceDir(), "hb.token"));
+    expect(cdpFile()).toBe(join(instanceDir(), "cdp.json"));
+    if (WIN) expect(sockPath()).toStartWith("\\\\.\\pipe\\helium-bridge-");
+    else expect(sockPath()).toBe(join(instanceDir(), "hb.sock"));
+  });
+});
+
+test("a profile folder with no lock isn't a running Helium", () => {
+  expect(heliumRunning()).toBe(false);
+});
+
+test("HB_HELIUM_DATA decides the host's profile folder", () => {
+  expect(parentHeliumData()).toBe(HELIUM_DATA);
+});

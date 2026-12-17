@@ -51,8 +51,21 @@ between every `hb browse` session, so it doesn't ask again until Helium restarts
 | `scripts/patch-vendor.sh` | hb's changes to the browse client: no telemetry or feedback reports, renamed |
 | `scripts/pack-extension.sh` | maintainer: sign `extension/` into `release/helium-bridge.crx` (needs the private key) |
 
-Updating the browse client: replace `vendor/browse-core` with the upstream `plugins/cli/ts` folder
-(tests, node_modules and dist left out), run `scripts/patch-vendor.sh`, then `bun run build`.
+## Tests
+
+    bun test                 # unit and integration: patterns, hook rules, userscript headers, paths,
+                             # the native host and the DevTools proxy (no Helium needed; runs in CI on
+                             # macOS, Linux and Windows)
+    bun run test:browse      # 153 checks of `hb browse` against a real, throwaway Helium (local only)
+
+## Maintaining
+
+- The extension's ID comes from `key` in its manifest; packages are signed with the matching private key,
+  `extension-key.pem`, which is never committed. **Lose it and no update can be signed for the same ID**: keep a
+  copy off this machine. After changing `extension/`, bump its version and run `scripts/pack-extension.sh`.
+- Updating the browse client: replace `vendor/browse-core` with the upstream `plugins/cli/ts` folder (tests,
+  node_modules and dist left out), run `scripts/patch-vendor.sh`, then `bun run build` and both test suites.
+  Update the commit in `NOTICE`.
 
 ## Security
 
@@ -79,3 +92,8 @@ Updating the browse client: replace `vendor/browse-core` with the upstream `plug
   `CRX_REQUIRED_PROOF_MISSING`). Installed that way the extension can't read files hb writes, so userscripts go
   through `chrome.userScripts` and need "Allow user scripts" turned on once for Helium Bridge.
 - Not reachable from an extension: Helium's settings, themes beyond colors, its own UI.
+
+## License
+
+Apache-2.0 (see `LICENSE`). The browse client in `vendor/browse-core` is derived from another Apache-2.0
+project; `NOTICE` names it and lists what was changed. helium-bridge is not affiliated with Helium.
