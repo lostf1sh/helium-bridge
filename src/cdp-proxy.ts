@@ -10,13 +10,14 @@ import { existsSync, readFileSync, writeFileSync, unlinkSync, renameSync } from 
 import { join } from "node:path";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { ServerWebSocket } from "bun";
-import { HELIUM_DATA, STATE_DIR } from "./common";
+import { cdpFile } from "./platform";
 
-export const CDP_FILE = join(STATE_DIR, "cdp.json");
+export const CDP_FILE = cdpFile();
 
 type Client = { ws: ServerWebSocket<{ id: number }>; id: number };
 
-export function startCdpProxy(log: (...a: unknown[]) => void) {
+export function startCdpProxy(log: (...a: unknown[]) => void, dataDir: string) {
+  const CDP_FILE = cdpFile(dataDir);
   const token = randomBytes(18).toString("hex");
   const clients = new Map<number, Client>();
   const pending = new Map<number, { client: number; id: number; method: string }>();
@@ -34,7 +35,7 @@ export function startCdpProxy(log: (...a: unknown[]) => void) {
   };
 
   const endpoint = () => {
-    const f = join(HELIUM_DATA, "DevToolsActivePort");
+    const f = join(dataDir, "DevToolsActivePort");
     if (!existsSync(f)) return null;
     const [port, path] = readFileSync(f, "utf8").split("\n");
     return `ws://127.0.0.1:${port}${path}`;

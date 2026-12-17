@@ -1,11 +1,11 @@
 // Native messaging host: started by Helium for the extension. Relays between the extension
 // (length-prefixed JSON on stdin/stdout) and CLI clients on a unix socket (newline-delimited JSON).
 
-import { mkdirSync, existsSync, unlinkSync, chmodSync, writeSync, writeFileSync, renameSync } from "node:fs";
+import { mkdirSync, existsSync, unlinkSync, chmodSync, writeSync, writeFileSync, renameSync, readFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { SOCK, STATE_DIR, EXT_ID } from "./common";
-import { TOKEN_FILE, WIN } from "./platform";
+import { STATE_DIR, EXT_ID } from "./common";
+import { WIN, instanceDir, sockPath, tokenFile, parentHeliumData } from "./platform";
 import { startCdpProxy } from "./cdp-proxy";
 
 // Chromium refuses a message from a host over 1 MB and drops the port, so a request that big is refused here.
@@ -22,8 +22,12 @@ export function runHost() {
     process.exit(2);
   }
   process.umask(0o077);
-  mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
-  if (!WIN) chmodSync(STATE_DIR, 0o700);
+  // Everything this host owns sits in the folder of the Helium that started it.
+  const dataDir = parentHeliumData();
+  const SOCK = sockPath(dataDir), TOKEN_FILE = tokenFile(dataDir);
+  mkdirSync(instanceDir(dataDir), { recursive: true, mode: 0o700 });
+  if (!WIN) { chmodSync(STATE_DIR, 0o700); chmodSync(instanceDir(dataDir), 0o700); }
+  log("serving", dataDir);
 
   // A token for this run, in hb's private folder; every request must carry it.
   const token = randomBytes(24).toString("hex");
@@ -73,10 +77,16 @@ export function runHost() {
   });
   // One DevTools connection for every hb browse session: Helium asks to allow it once, now, at launch.
   let proxy: { stop(): void } | null = null;
-  try { proxy = startCdpProxy(log); } catch (e: any) { log("cdp proxy:", e.message); }
+  try { proxy = startCdpProxy(log, dataDir); } catch (e: any) { log("cdp proxy:", e.message); }
   const shutdown = () => {
     proxy?.stop();
-    if (!WIN) try { unlinkSync(SOCK); } catch {}
+    // only what is still this host's: a newer host of the same Helium (an extension reload) may own them now
+    try {
+      if (readFileSync(TOKEN_FILE, "utf8").trim() === token) {
+        unlinkSync(TOKEN_FILE);
+        if (!WIN) unlinkSync(SOCK);
+      }
+    } catch {}
     process.exit(0);
   };
   process.stdin.on("end", shutdown);
