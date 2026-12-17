@@ -67,12 +67,7 @@ mv -f "$staging/hb-libc.so" "$root/dist/hb-libc.so"
 rm -rf "$staging"
 trap - EXIT
 
-# 5. Helium: native host, DevTools endpoint, command on PATH
-# Helium keeps SingletonLock in its profile while it runs
-if [ -L "$data/SingletonLock" ] && ! grep -q '"user-enabled":true' "$data/Local State" 2>/dev/null; then
-  say "Helium is open: quit it so hb can turn on its DevTools endpoint, then press Enter"
-  read -r _ </dev/tty || true
-fi
+# 5. Helium: native host, extension registration, command on PATH
 say "Connecting hb to Helium"
 ./dist/hb setup
 
@@ -92,7 +87,7 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) say "Add ~/.local/bin to your PA
 echo
 if [ "$os" = Darwin ]; then
   say "Last step: open (or restart) Helium, click \"Action Required\" at the top right and enable Helium Bridge."
-  echo "Helium then asks once per launch to allow remote debugging: allow it."
+  echo "Optional: run \`hb launch --install-app\` if you also want to hide Chrome's temporary debugger bar during \`hb browse\`."
 else
   say "Last step, once: helium://extensions → Developer mode → Load unpacked → $root/extension"
 fi

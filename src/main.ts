@@ -11,6 +11,7 @@ import { scripts } from "./scripts";
 import { on, hooksCmd } from "./hooks";
 import { history, report, bookmarks, downloads } from "./data";
 import { setup, doctor, uninstall } from "./setup";
+import { launch } from "./launch";
 import { update } from "./update";
 import { skills, guide } from "./skills";
 
@@ -50,7 +51,8 @@ Data
   hb downloads [--limit N] | open|reveal|pause|resume|cancel <id> | get <url> [file]
 
 Plumbing
-  hb setup [--dev]              register with Helium (run once; --dev: load the extension from its folder)
+  hb setup [--dev] [--remote]   register with Helium (run once; --dev: unpacked; --remote: legacy port 9222)
+  hb launch [--restart] [--install-app|--uninstall-app]  start Helium silently (no debugger bar during hb browse)
   hb update [--check] [--force] pull latest changes, rebuild, and refresh setup/skills/services
   hb uninstall                  take back what setup did
   hb doctor                     check the pieces
@@ -75,6 +77,7 @@ async function cli(args: string[]) {
     case "cdp-url": return console.log(cdpUrl());
     case "reload": return print(await request("bridge.reload"));
     case "setup": case "install": return setup(args);
+    case "launch": return launch(args);
     case "update": return update(args);
     case "doctor": return doctor();
     case "uninstall": return uninstall(args);

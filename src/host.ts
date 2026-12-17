@@ -6,7 +6,7 @@ import { createServer, type Socket } from "node:net";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { STATE_DIR, EXT_ID } from "./common";
 import { WIN, instanceDir, sockPath, tokenFile, parentHeliumData } from "./platform";
-import { startCdpProxy } from "./cdp-proxy";
+import { startCdpProxy, type CdpProxyHandle } from "./cdp-proxy";
 
 // Chromium refuses a message from a host over 1 MB and drops the port, so a request that big is refused here.
 const MAX_REQUEST = 1024 * 1024 - 4096;
@@ -43,6 +43,8 @@ export function runHost() {
   const pending = new Map<number, { sock: Socket; clientId: unknown }>();
   const subscribers = new Set<Socket>();
   let nextId = 1;
+  let extensionCdpCapable = false;
+  let proxy: CdpProxyHandle | null = null;
 
   const toExtension = (msg: unknown) => {
     const body = Buffer.from(JSON.stringify(msg));
@@ -50,9 +52,19 @@ export function runHost() {
     head.writeUInt32LE(body.length);
     writeSync(1, Buffer.concat([head, body]));
   };
+  const connectExtensionCdp = (url: string) => {
+    if (!extensionCdpCapable) return;
+    toExtension({ id: nextId++, method: "cdp.connect", params: { url } });
+  };
   const toClient = (sock: Socket, msg: unknown) => {
     if (!sock.destroyed) sock.write(JSON.stringify(msg) + "\n");
   };
+
+  // CDP proxy for hb browse / hb repl / Playwright: defaults to the extension's chrome.debugger relay
+  // (zero prompts, zero remote-debugging banner), or lazy remote debugging when HB_CDP_MODE=remote.
+  try {
+    proxy = startCdpProxy(log, dataDir, { wakeBridge: connectExtensionCdp });
+  } catch (e: any) { log("cdp proxy:", e.message); }
 
   // extension -> host
   let buf = Buffer.alloc(0);
@@ -66,6 +78,10 @@ export function runHost() {
       buf = buf.subarray(4 + len);
       if (msg === null || typeof msg !== "object") continue;
       if (msg.event) {
+        if (msg.event === "bridge.ready" && msg.data?.cdpBridge && proxy?.mode === "extension") {
+          extensionCdpCapable = true;
+          connectExtensionCdp(proxy.bridgeUrl);
+        }
         for (const s of subscribers) toClient(s, msg);
       } else {
         const p = pending.get(msg.id);
@@ -75,9 +91,6 @@ export function runHost() {
       }
     }
   });
-  // One DevTools connection for every hb browse session: Helium asks to allow it once, now, at launch.
-  let proxy: { stop(): void } | null = null;
-  try { proxy = startCdpProxy(log, dataDir); } catch (e: any) { log("cdp proxy:", e.message); }
   const shutdown = () => {
     proxy?.stop();
     // only what is still this host's: a newer host of the same Helium (an extension reload) may own them now

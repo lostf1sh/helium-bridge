@@ -3,9 +3,10 @@
 #
 #   tests/browse-smoke.sh [--keep] [filter]
 #
-# Starts its own Helium with a throwaway profile (a plain debugging port, so it asks nothing), loads the
-# extension from extension/, serves tests/site on 127.0.0.1 and runs each command in one session. Nothing of
-# yours is touched: hb's state, Helium's profile and the downloads all live in one temp folder.
+# Starts its own Helium with a throwaway profile (no remote debugging port needed; hb browse runs over the
+# extension's chrome.debugger CDP relay unless HB_CDP_MODE=remote), loads the extension from extension/,
+# serves tests/site on 127.0.0.1 and runs each command in one session. Nothing of yours is touched: hb's
+# state, Helium's profile and the downloads all live in one temp folder.
 # Prints PASS or FAIL per command and exits 1 if any failed. `filter` runs only the checks whose name has it.
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -28,10 +29,12 @@ site=http://127.0.0.1:$port
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$root/tests/site" >/dev/null 2>&1 &
 server=$!
 "$hb" setup --profile "$HB_HELIUM_DATA" --dev >/dev/null 2>&1
-# headless unless HB_SMOKE_HEADED=1 (a plain debugging port works headless; Helium's own switch doesn't)
+# headless unless HB_SMOKE_HEADED=1; remote debugging port only when explicitly testing HB_CDP_MODE=remote
 headless=--headless=new
 [ -z "${HB_SMOKE_HEADED:-}" ] || headless=--no-default-browser-check
-"$helium" --user-data-dir="$HB_HELIUM_DATA" --no-first-run --remote-debugging-port=0 $headless \
+remote_flag=
+[ "${HB_CDP_MODE:-}" != "remote" ] || remote_flag=--remote-debugging-port=0
+"$helium" --user-data-dir="$HB_HELIUM_DATA" --no-first-run $remote_flag $headless \
   --load-extension="$root/extension" about:blank >"$tmp/helium.log" 2>&1 &
 browser=$!
 cleanup() {

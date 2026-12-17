@@ -7,8 +7,8 @@ allowed-tools: Bash(hb:*)
 # Helium (hb)
 
 `hb` controls the user's running Helium. Two halves:
-- **Pages: `hb browse`** (same commands as agent-browser) talks to Helium's DevTools endpoint: warm daemon, background tabs of its own, snapshot refs (`@e5`), change reports after every action. `hb repl` keeps a JS session over pages.
-- **Browser: `hb <command>`** goes through the Helium Bridge extension: tabs, groups, windows, events, hooks, userscripts, history, bookmarks, downloads.
+- **Pages: `hb browse`** (same commands as agent-browser) relays CDP through the Helium Bridge extension (`chrome.debugger`): warm daemon, background tabs of its own, snapshot refs (`@e5`), change reports after every action, no remote debugging port or startup prompts. `hb repl` keeps a JS session over pages.
+- **Browser: `hb <command>`** goes through the Helium Bridge extension: tabs, groups, windows, events, hooks, userscripts, history, bookmarks, downloads. Optional `hb launch` starts Helium with `--silent-debugger-extension-api` to hide even the temporary debugger bar during active `hb browse` sessions.
 
 If anything fails with exit 2, run `hb doctor`. On Windows `hb browse` and `hb repl` don't exist yet: use `hb eval`, `hb shot`, `hb call cdp tab=<id> method=<Domain.method> params=<json>`.
 

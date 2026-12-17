@@ -1,6 +1,8 @@
 // Helium Bridge: answers JSON requests from the native host (hb) with chrome.* APIs
 // and streams browser events back to it.
 
+import { connectCdpBridge, isTabDebuggedByCdp } from "./cdp-relay.js";
+
 const HOST = "helium_bridge";
 let port = null;
 let retry = 500;
@@ -18,7 +20,7 @@ function connect() {
     scheduleReconnect();
   });
   retry = 500;
-  post({ event: "bridge.ready", data: { version: chrome.runtime.getManifest().version } });
+  post({ event: "bridge.ready", data: { version: chrome.runtime.getManifest().version, cdpBridge: true } });
 }
 
 function scheduleReconnect() {
@@ -62,16 +64,18 @@ async function resolveTab(tab) {
 async function withDebugger(tabId, fn) {
   const target = { tabId };
   let attached = false;
-  try {
-    await chrome.debugger.attach(target, "1.3");
-    attached = true;
-  } catch (e) {
-    if (!/already attached/i.test(String(e?.message))) throw e;
+  if (!isTabDebuggedByCdp(tabId)) {
+    try {
+      await chrome.debugger.attach(target, "1.3");
+      attached = true;
+    } catch (e) {
+      if (!/already attached/i.test(String(e?.message))) throw e;
+    }
   }
   try {
     return await fn((method, params) => chrome.debugger.sendCommand(target, method, params));
   } finally {
-    if (attached) await chrome.debugger.detach(target).catch(() => {});
+    if (attached && !isTabDebuggedByCdp(tabId)) await chrome.debugger.detach(target).catch(() => {});
   }
 }
 
@@ -82,6 +86,8 @@ const methods = {
   methods: () => Object.keys(methods).sort(),
   // Reload the extension (and so restart the native host) after hb was rebuilt.
   "bridge.reload": () => { setTimeout(() => chrome.runtime.reload(), 100); return { reloading: true }; },
+  // Connect the extension's chrome.debugger CDP relay to the native host's private loopback proxy.
+  "cdp.connect": ({ url }) => connectCdpBridge(url),
 
   "tabs.list": async ({ windowId } = {}) =>
     (await chrome.tabs.query(windowId ? { windowId } : {})).map(tabView),

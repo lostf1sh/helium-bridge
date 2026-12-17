@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Helium Bridge",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Control Helium from the command line (hb).",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA8eXFlLNQgCxDUoruYZzuIdXH2cXzdAsGdpfteq0wcYeRk/xqzRX6WWB507A2XyW7MUOrzYFDcFkZk3WncbFVI7qgVMWQvf/KMpgPGW7y974OzjXbGaypWBX/8wzt7hvi+u09/3d/nUE/61avKKkHwGX3gOVmFKXEMZP2ed4IMOToErft2Yno2c8fvpmUkfCM9pu+/OuBFcVDv7vp6ZeO+4ELEn4lfmil6/xu9+u6vznT9rRw6S1eNTrnOjGi5Xwpnj286oNp0FN/Y1J4JZnccpKPrWtHha4q2VDlj7UFZdkX/JBk6H7epvzPflcV0bUJfuNb8kl7BudYoVDJdtU9wQIDAQAB",
   "background": {
@@ -14,6 +14,8 @@
     "tabGroups",
     "sessions",
     "debugger",
+    "cookies",
+    "contentSettings",
     "history",
     "bookmarks",
     "downloads",
