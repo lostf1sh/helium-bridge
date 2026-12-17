@@ -1,0 +1,86 @@
+# hb browse commands
+
+Every command and its forms, from the hb command's own help: `hb browse <command> --help` prints the whole
+entry. Generated from that help and the command table by `bun src/skill-gen.ts --write` in plugins/cli/ts.
+
+- **a11y**: `hb browse a11y [url] [--tags t1,t2] [--selector css]`
+- **addinitscript**: `hb browse addinitscript <js> [--stdin]`
+- **auth**: `hb browse auth save <name> --url <https url> [--origin <url>]... --username <u> [--password-stdin]` · `[--username-selector s] [--password-selector s] [--submit-selector s]` · `hb browse auth login <name> | list | show <name> | delete <name>`
+- **back**: `hb browse back | forward`
+- **batch**: `hb browse batch [--bail] [--parallel] [--out <file>] ["cmd args" | '["cmd","arg"]' ...]`
+- **cdp**: `hb browse cdp <Domain.method> ['<json>' | --params <json>|-] [--param k=v]... [--param k:=json]... [--target browser|<tab>]` · `[--cdp-session <sessionId>] [--timeout 30s]` · `hb browse cdp events [--target browser|<tab>] [--cdp-session <sessionId>] [--match <pattern>] [--limit 100] [--since <seq>] [--clear]` · `hb browse cdp wait <Domain.event|Domain.*> [--target browser|<tab>] [--cdp-session <sessionId>] [--since <seq>] [--timeout 10s]` · `hb browse cdp session [--target browser|<tab>]` · `hb browse cdp reset [--target browser|<tab>]`
+- **check**: `hb browse check <sel> | uncheck <sel> [--humanize] [--no-changes]`
+- **click**: `hb browse click <sel> [--position x,y] [--new-tab] [--button left|right|middle] [--touch] [--humanize] [--no-changes] [--no-text]`
+- **clipboard**: `hb browse clipboard read | write <text> | copy | paste`
+- **close** (also exit, quit): `hb browse close [--all]`
+- **console**: `hb browse console [--clear]`
+- **cookies**: `hb browse cookies [get] | set <name> <value> [--url u] [--domain d] [--path p] [--httpOnly] [--secure]` · `[--sameSite Strict|Lax|None] [--expires epoch] | set --curl <file> | clear`
+- **dblclick**: `hb browse dblclick <sel> [--position x,y] [--humanize] [--no-changes]`
+- **dialog**: `hb browse dialog status | accept [text] | dismiss`
+- **diff**: `hb browse diff snapshot [-b baseline] [-s sel] [-i] [-c] [-d n] | screenshot --baseline <png> | url <u1> <u2>`
+- **download**: `hb browse download <sel> <path>`
+- **drag**: `hb browse drag <src> <dst> [--before|--after] [--synthetic] [--humanize] [--no-changes]`
+- **edit-cell**: `hb browse edit-cell <cell> <value> [--commit enter|tab] [--within <container>] [--no-changes]`
+- **errors**: `hb browse errors [--clear] [--uncaught]`
+- **eval** (also evaluate, js): `hb browse eval <js> | -b <base64> | --stdin [--timeout 2m] [--out <file>] [--isolated]`
+- **fill**: `hb browse fill <sel> <text> [--humanize] [--no-changes]`
+- **fill-otp**: `hb browse fill-otp <code> [--within <container>] [--no-changes]` · `hb browse fill-otp --profile <name> [--no-changes]`
+- **find**: `hb browse find <role|text|label|placeholder|alt|title|testid|first|last|nth> <value> [action] [text] [--name n] [--exact|--partial]` · `action defaults to click (triggers side effects); pass text, hover, or is <state> to inspect without clicking`
+- **flow**: `hb browse flow steps [--all]` · `hb browse flow save <name> [--from n] [--to n] [--param k=v]... [--output s2r1] [--description text]` · `hb browse flow run <name> [--param k=v]... [--fields a,b.c] [--where field=value]... [--limit n]` · `[--site s] [--timeout 60s]` · `hb browse flow list [site] | show <name> [--site s] | rm <name> [--site s]`
+- **focus**: `hb browse focus <sel>`
+- **form**: `hb browse form [<sel>] [-s <sel>] [--all] [--no-scroll]`
+- **forward**: `hb browse forward | back`
+- **frame**: `hb browse frame <sel|@ref|name|url> | frame main`
+- **get**: `hb browse get text|texts|html|value|values|title|url|count|box|boxes|styles <sel> | attr <sel> <name> | attrs <sel> <name>`
+- **here**: `hb browse here [--read] [--all]`
+- **highlight**: `hb browse highlight <sel>`
+- **hover**: `hb browse hover <sel> [--position x,y] [--within <container>] [--humanize] [--no-changes]`
+- **is**: `hb browse is visible|enabled|checked <sel>`
+- **issues**: `hb browse issues [--kind cookie,cors,csp,mixed] [--clear]`
+- **keyboard**: `hb browse keyboard type <text> | inserttext <text>`
+- **keydown**: `hb browse keydown <key> | keyup <key>`
+- **keyup**: `hb browse keyup <key>`
+- **links**: `hb browse links [pattern] [--limit n]`
+- **logpoint**: `hb browse logpoint add <file:line[:column]> <expression> [--condition <js>] [--column n]` · `hb browse logpoint list | rm <id>... | clear | scripts`
+- **mouse**: `hb browse mouse click <x> <y> [left|right|middle] [--count 1..3] | dblclick <x> <y> [button] | click-batch <json-or-x,y...> [--button left|right|middle] [--count 1..3] [--delay ms] | stroke <json-or-x,y...> [--button left|right|middle] [--delay ms] | move <x> <y> | down [button] | up [button] | wheel <dy> [dx] [--humanize]`
+- **network**: `hb browse network requests [--reload] [--filter p] [--type t] [--method m] [--status 2xx] [--clear] | request <id>` · `--reload starts recording and reloads the page, so its own loads are listed (--type xhr,fetch: its data calls)` · `| har start [--content text|all|none] | har stop [path] | route <url> [--abort|--body json] | unroute [url]`
+- **notes**: `hb browse notes [get|set|append|list|rm] [site] [text|-]  (also `hb notes`)`
+- **open** (also goto, navigate, visit): `hb browse open [url] [--read] [--with-snapshot] [--lean] [--instant-motion] [--enable react-devtools] [--init-script <path>] [--capture-console] [--label name] [--here] [--profile name]`
+- **pdf**: `hb browse pdf <path> [--landscape]`
+- **perf**: `hb browse perf trace [--duration 5s] [--reload] [--out <file.json>]` · `hb browse perf insight [--reload] [--duration 3s] [--crux]` · `hb browse perf insight --trace <file.json>`
+- **plugin**: `hb browse plugin add <npm-name[@version] | owner/repo[#ref]> [--name n] [--capability c]... | list | show <name>` · `| remove <name> | run <name> <type> [--payload json]`
+- **press** (also key): `hb browse press [<sel>] <key> [--no-humanize]`
+- **profiler**: `hb browse profiler start [--categories c1,c2] | stop [path]`
+- **pushstate**: `hb browse pushstate <url>`
+- **query**: `hb browse query <sel> [--fields name=<sel>,price=<sel>,url=<sel>@href] [--field k=<sel>] [--limit n] [--all]`
+- **react**: `hb browse react tree | inspect <id> | renders start | renders stop | suspense [--only-dynamic]`
+- **read**: `hb browse read [url] --fast [--outline] [--filter <pattern>]` · `hb browse read [url...] [--tabs | --js | --fetch] [--links <pattern>] [-s <selector>] [--max-chars n] [--stdin] [--limit n] [--timeout ms] [--http] [--auto] [--lean] [--list] [--out <file>] [--nav]` · `hb browse read [-s <list>] --scroll [--limit rows] [--match <text>] [--timeout ms]` · `hb browse read --data [--block n|id] [--fields a,b.c] [--where field=value] [--limit n]`
+- **read-urls**: `hb browse read-urls <url> [url...] [-s <selector>] [--concurrency n] [--timeout s] [--max-chars n]`
+- **record**: `hb browse record start <path.webm> [url] | stop | restart <path.webm> [url]`
+- **reload** (also refresh): `hb browse reload`
+- **removeinitscript**: `hb browse removeinitscript <id>`
+- **repl**: `hb repl [file.js | '<code>'] [-e '<code>'] [-f file.js] [--close] [--keep <label|tabId|all>] [--reset] [--timeout 90s] [--out <file>]`
+- **screenshot** (also shot): `hb browse screenshot [sel] [path | --out path] [--full] [--annotate] [--screenshot-format png|jpeg|webp] [--screenshot-quality n] [--if-changed [--threshold pct]] [--with-snapshot]`
+- **script**: `hb browse script [file.js | '<code>'] [-e '<code>'] [-f file.js] [--repl] [--close] [--keep <label|tabId|all>] [--reset] [--timeout 90s] [--out <file>]`
+- **scroll**: `hb browse scroll [up|down|left|right] [px] [-s <sel>] [--no-humanize]`
+- **scrollintoview** (also scrollinto): `hb browse scrollintoview <sel> [--humanize]`
+- **select**: `hb browse select <sel> <value...> [--index n,...] [--humanize] [--no-changes]`
+- **session**: `hb browse session | info | list | id [--scope cwd|worktree] [--prefix p]`
+- **set**: `hb browse set viewport <w> <h> [scale] | viewport reset | device <name> | geo <lat> <lng> | offline [on|off] | headers <json>` · `| credentials <user> <pass> | media [dark|light|no-preference] [reduced-motion]` · `| lean on|off | motion instant|normal` · `| permission geolocation|notifications|camera|microphone|clipboard [more …]`
+- **snapshot** (also snap): `hb browse snapshot [-i] [-c] [-d <n>] [-s <sel>] [-u] [--diff | --diff-new] [--all] [--cached] [--fold] [--with-screenshot <png>]` · `hb browse snapshot find <query | /pattern/> [-i] [-s <sel>] [--all]`
+- **state**: `hb browse state save|load <path>`
+- **stdio**: `hb browse [options] stdio`
+- **storage**: `hb browse storage local|session [get [key] | set <key> <value> | remove <key> | clear]`
+- **stream**: `hb browse stream enable [--port n] [--input] [--url-file PATH] | disable | status`
+- **styles**: `hb browse styles <sel> [--property color,margin-top] [--all]`
+- **tab**: `hb browse tab [list] | new [--label name] [--profile name] [--background] [--lean] [--instant-motion] [url] | <t1|tab-…|label|targetId> | active | close [tab] [--show]`
+- **text**: `hb browse text [selector]`
+- **tool**: `hb browse tool <name> ['{json args}' | -] --yes [--timeout 60s]`
+- **tools**: `hb browse tools`
+- **trace**: `hb browse trace start [--categories c1,c2] | stop [path]`
+- **type**: `hb browse type <sel> <text> [--no-humanize]`
+- **uncheck**: `hb browse uncheck <sel> [--humanize] [--no-changes]`
+- **upload**: `hb browse upload <sel> <files...>`
+- **vitals**: `hb browse vitals [url]`
+- **wait**: `hb browse wait <sel|ms> [--state visible|hidden|attached|detached] | [sel] --text <t> [--exact] | [sel] --regex <re> [--flags <f>] | --url <glob> |` · `--load [load|domcontentloaded|networkidle] | --fn <js> [--timeout ms]`
+- **window**: `hb browse window new [url]`

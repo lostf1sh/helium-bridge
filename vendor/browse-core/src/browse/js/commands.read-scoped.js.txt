@@ -1,0 +1,1 @@
+(s) => { const found = hbBrowse.queryAll(s); return {matched: found.length, text: found.map((el) => hbBrowse.readable(el)).filter(Boolean).join('\n\n')}; }

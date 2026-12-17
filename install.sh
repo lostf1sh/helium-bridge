@@ -1,0 +1,73 @@
+#!/bin/sh
+# hb installer: builds hb, wires it into Helium and gives every coding agent on this Mac the helium skill.
+#
+#   ./install.sh                 from a clone of this repo
+#   HB_REPO=<git url> sh -c "$(curl -fsSL <raw url>/install.sh)"   clones into ~/.local/share/helium-bridge first
+#
+# Safe to run again: it updates what it set up before.
+set -eu
+
+say() { printf '\033[1m%s\033[0m\n' "$*"; }
+die() { printf 'install: %s\n' "$*" >&2; exit 1; }
+
+[ "$(uname -s)" = Darwin ] || die "hb runs on macOS"
+
+# 1. the source
+here=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
+if [ -n "$here" ] && [ -f "$here/src/main.ts" ]; then
+  root=$here
+else
+  [ -n "${HB_REPO:-}" ] || die "run ./install.sh from the repo, or set HB_REPO to its git url"
+  root=${HB_HOME:-$HOME/.local/share/helium-bridge}
+  if [ -d "$root/.git" ]; then git -C "$root" pull -q --ff-only; else git clone -q "$HB_REPO" "$root"; fi
+fi
+cd "$root"
+
+# 2. Helium
+helium=
+for p in /Applications/Helium.app "$HOME/Applications/Helium.app"; do [ -d "$p" ] && helium=$p && break; done
+[ -n "$helium" ] || die "Helium isn't installed: get it from https://helium.computer, then run this again"
+
+# 3. Bun (builds hb)
+bun=$(command -v bun 2>/dev/null || true)
+[ -n "$bun" ] || { [ -x "$HOME/.bun/bin/bun" ] && bun=$HOME/.bun/bin/bun; } || true
+if [ -z "$bun" ]; then
+  say "Installing Bun (https://bun.sh) to build hb"
+  curl -fsSL https://bun.sh/install | bash >/dev/null
+  bun=$HOME/.bun/bin/bun
+fi
+command -v cc >/dev/null 2>&1 || die "a C compiler is needed: run xcode-select --install"
+
+# 4. build
+say "Building hb"
+"$bun" build src/main.ts --compile --outfile dist/hb >/dev/null
+(cd vendor/browse-core && sh scripts/build.sh --bun-only --out ../../dist/hb-browse >/dev/null)
+
+# 5. Helium: native host, DevTools endpoint, command on PATH
+running=
+pgrep -x Helium >/dev/null 2>&1 && running=1
+if [ -n "$running" ] && ! grep -q '"user-enabled":true' "$HOME/Library/Application Support/net.imput.helium/Local State" 2>/dev/null; then
+  say "Helium is open: quit it (⌘Q) so hb can turn on its DevTools endpoint, then press Enter"
+  read -r _ </dev/tty || true
+fi
+say "Connecting hb to Helium"
+./dist/hb setup
+
+# 6. skills for the coding agents found here
+say "Installing the helium skill for your coding agents"
+./dist/hb skills install --auto
+
+# 7. the extension (Chromium only loads unpacked extensions from its own page)
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) say "Add ~/.local/bin to your PATH to type hb anywhere";; esac
+cat <<EOF
+
+$(say "Last step, once:")
+  1. Open Helium and go to helium://extensions
+  2. Turn on Developer mode (top right)
+  3. Load unpacked → choose: $root/extension
+     (the folder is open in Finder now)
+
+Then check everything with:  hb doctor
+EOF
+open -R "$root/extension/manifest.json" 2>/dev/null || true
+open -a "$helium" 2>/dev/null || true

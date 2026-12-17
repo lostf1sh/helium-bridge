@@ -1,0 +1,6 @@
+dist/
+node_modules/
+extension-key.pem
+extension/userscripts/*.js
+*.bun-build
+.DS_Store
