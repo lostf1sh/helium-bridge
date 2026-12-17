@@ -52,6 +52,15 @@ hb doctor
 
 To remove the native host, external extension registration, and `PATH` link later, run `hb uninstall`.
 
+### Updating
+
+```sh
+hb update          # pull latest commits, rebuild, refresh setup/skills, reload host & hooks
+hb update --check  # see available updates without changing anything
+```
+
+If an update bumps the packaged extension (`release/helium-bridge.crx`), `hb update` notes the new version so you know to restart Helium to pick it up.
+
 ## What you can do
 
 ### Pages, snapshots, and scripts (`hb browse`, `hb repl`)
@@ -206,6 +215,7 @@ flowchart LR
 | `src/data.ts` | History, markdown browsing report, bookmarks, downloads |
 | `src/skills.ts` | Embedded agent skill (`skills/helium`) and `hb skills` / `hb guide` |
 | `src/setup.ts` | `hb setup`, `hb doctor`, `hb uninstall` |
+| `src/update.ts` | `hb update [--check] [--force]` |
 | `src/platform.ts` | OS-specific state/config/log/profile paths and IPC transport |
 | `extension/` | MV3 extension source (`manifest.json`, `background.js`) |
 | `release/` | Signed `helium-bridge.crx` and SHA-256 metadata (`extension.json`) |
@@ -228,7 +238,7 @@ flowchart LR
 ```sh
 bun install
 bun run typecheck       # TypeScript checks
-bun test                # 42 unit & integration tests in an isolated temp sandbox (runs in CI)
+bun test                # unit & integration tests in an isolated temp sandbox (runs in CI)
 bun run build           # compiles dist/hb and dist/hb-browse
 bun run test:browse     # 153 live checks of `hb browse` against a throwaway Helium (local only)
 ```

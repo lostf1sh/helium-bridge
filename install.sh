@@ -53,10 +53,19 @@ if [ -z "$bun" ]; then
 fi
 command -v cc >/dev/null 2>&1 || die "a C compiler is needed: $([ "$os" = Darwin ] && echo 'run xcode-select --install' || echo 'install gcc or clang')"
 
-# 4. build
+# 4. build (stage inside dist/ so replacing a running binary is atomic and cleans Bun temp files)
 say "Building hb"
-"$bun" build src/main.ts --compile --outfile dist/hb >/dev/null
-(cd vendor/browse-core && sh scripts/build.sh --bun-only --out ../../dist/hb-browse >/dev/null)
+mkdir -p "$root/dist"
+staging=$(mktemp -d "$root/dist/.install-staging.XXXXXX")
+trap 'rm -rf "$staging"' EXIT
+(cd "$staging" && "$bun" build "$root/src/main.ts" --compile --outfile "$staging/hb" >/dev/null)
+mv -f "$staging/hb" "$root/dist/hb"
+(cd "$root/vendor/browse-core" && sh scripts/build.sh --bun-only --out "$staging/hb-browse" >/dev/null)
+rm -f "$root/vendor/browse-core"/.*.bun-build
+mv -f "$staging/hb-browse" "$root/dist/hb-browse"
+mv -f "$staging/hb-libc.so" "$root/dist/hb-libc.so"
+rm -rf "$staging"
+trap - EXIT
 
 # 5. Helium: native host, DevTools endpoint, command on PATH
 # Helium keeps SingletonLock in its profile while it runs
@@ -70,6 +79,12 @@ say "Connecting hb to Helium"
 # 6. skills for the coding agents found here
 say "Installing the helium skill for your coding agents"
 ./dist/hb skills install --auto
+
+# Refresh running hooks service and native host on updates (no-ops on a fresh install)
+./dist/hb hooks restart --if-installed || true
+if ./dist/hb call ping >/dev/null 2>&1; then
+  ./dist/hb reload >/dev/null 2>&1 || true
+fi
 
 # 7. what's left is in hb setup's last line above: on macOS Helium adds the extension itself at its next start
 # and asks to enable it; on Linux it is loaded once from its folder.

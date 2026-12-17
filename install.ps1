@@ -14,8 +14,25 @@ $bun = (Get-Command bun -ErrorAction SilentlyContinue).Source
 if (-not $bun) { throw "Bun is needed to build hb: install it from https://bun.sh, then run this again" }
 
 Write-Host "Building hb" -ForegroundColor White
-& $bun build src/main.ts --compile --outfile dist/hb.exe | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "build failed" }
+$dist = Join-Path $root "dist"
+New-Item -ItemType Directory -Force -Path $dist | Out-Null
+$staging = Join-Path $dist (".install-staging-" + $PID)
+New-Item -ItemType Directory -Force -Path $staging | Out-Null
+try {
+  Push-Location $staging
+  try {
+    & $bun build (Join-Path $root "src\main.ts") --compile --outfile (Join-Path $staging "hb.exe") | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "build failed" }
+  } finally {
+    Pop-Location
+  }
+  $dest = Join-Path $dist "hb.exe"
+  Get-ChildItem $dist -Filter "hb.exe.old*" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+  if (Test-Path $dest) { Move-Item -Force $dest (Join-Path $dist ("hb.exe.old-" + $PID)) }
+  Move-Item -Force (Join-Path $staging "hb.exe") $dest
+} finally {
+  Remove-Item -Recurse -Force $staging -ErrorAction SilentlyContinue
+}
 
 if ((Test-Path (Join-Path $data "lockfile")) -and -not (Select-String -Path (Join-Path $data "Local State") -Pattern '"user-enabled":true' -Quiet)) {
   Read-Host "Helium is open: close it so hb can turn on its DevTools endpoint, then press Enter"
@@ -26,8 +43,14 @@ Write-Host "Connecting hb to Helium" -ForegroundColor White
 Write-Host "Installing the helium skill for your coding agents" -ForegroundColor White
 & .\dist\hb.exe skills install --auto
 
+# Refresh running hooks task and native host on updates (no-ops on a fresh install)
+try { & .\dist\hb.exe hooks restart --if-installed } catch {}
+try {
+  & .\dist\hb.exe call ping *> $null
+  if ($LASTEXITCODE -eq 0) { & .\dist\hb.exe reload *> $null }
+} catch {}
+
 # hb on PATH, for this user
-$dist = Join-Path $root "dist"
 $path = [Environment]::GetEnvironmentVariable("Path", "User")
 if (($path -split ";") -notcontains $dist) {
   [Environment]::SetEnvironmentVariable("Path", ($path.TrimEnd(";") + ";" + $dist), "User")

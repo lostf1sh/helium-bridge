@@ -11,6 +11,7 @@ import { scripts } from "./scripts";
 import { on, hooksCmd } from "./hooks";
 import { history, report, bookmarks, downloads } from "./data";
 import { setup, doctor, uninstall } from "./setup";
+import { update } from "./update";
 import { skills, guide } from "./skills";
 
 const HELP = `hb: control Helium from the terminal
@@ -39,7 +40,7 @@ Tabs and windows
 Automation
   hb events [--full-urls]       print events as JSON lines
   hb on EVENT[,EVENT] [--match PATTERN] [--timeout S] [--full-urls] -- PROGRAM [ARGS]
-  hb hooks [list|run|install|uninstall|init|rules]  ~/.config/hb/hooks.json
+  hb hooks [list|run|install|uninstall|restart|init|rules]  ~/.config/hb/hooks.json
   hb scripts [list|new|install|uninstall|test|rebuild]   userscripts
 
 Data
@@ -50,6 +51,7 @@ Data
 
 Plumbing
   hb setup [--dev]              register with Helium (run once; --dev: load the extension from its folder)
+  hb update [--check] [--force] pull latest changes, rebuild, and refresh setup/skills/services
   hb uninstall                  take back what setup did
   hb doctor                     check the pieces
   hb reload                     reload the extension and its host (after rebuilding hb)
@@ -73,6 +75,7 @@ async function cli(args: string[]) {
     case "cdp-url": return console.log(cdpUrl());
     case "reload": return print(await request("bridge.reload"));
     case "setup": case "install": return setup(args);
+    case "update": return update(args);
     case "doctor": return doctor();
     case "uninstall": return uninstall(args);
     case "skills": return skills(args);

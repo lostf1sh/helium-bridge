@@ -342,12 +342,38 @@ function uninstall() {
 const autostart = () =>
   MAC ? existsSync(PLIST) : LINUX ? existsSync(UNIT) : spawnSync("schtasks", ["/Query", "/TN", TASK], { stdio: "ignore" }).status === 0;
 
+export function restartHooksIfInstalled(): boolean {
+  if (!autostart()) return false;
+  if (MAC) {
+    const uid = process.getuid!();
+    sh("/bin/launchctl", ["bootout", `gui/${uid}/${AGENT}`], true);
+    const c = sh("/bin/launchctl", ["bootstrap", `gui/${uid}`, PLIST], true);
+    return c === 0;
+  }
+  if (LINUX) {
+    sh("systemctl", ["--user", "daemon-reload"], true);
+    return sh("systemctl", ["--user", "restart", "hb-hooks.service"], true) === 0;
+  }
+  sh("schtasks", ["/End", "/TN", TASK], true);
+  return sh("schtasks", ["/Run", "/TN", TASK], true) === 0;
+}
+
 export async function hooksCmd(args: string[]) {
   const sub = args.shift();
   switch (sub) {
     case "run": return runHooks();
     case "install": return install();
     case "uninstall": return uninstall();
+    case "restart": {
+      const ifInstalled = takeFlag(args, "--if-installed");
+      if (!autostart()) {
+        if (ifInstalled) return;
+        throw new HbError("hooks service isn't installed (run hb hooks install)");
+      }
+      const ok = restartHooksIfInstalled();
+      if (!ok) throw new HbError("couldn't restart the hooks service");
+      return console.log("• hooks service: restarted");
+    }
     case "init": {
       if (existsSync(HOOKS_FILE)) throw new HbError(`${HOOKS_FILE} exists`);
       mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
@@ -365,6 +391,6 @@ export async function hooksCmd(args: string[]) {
       console.log(`\n${HOOKS_FILE}\nruns at login: ${autostart() ? "yes" : "no"} (hb hooks install)`);
       return;
     }
-    default: throw new HbError("hb hooks run|install|uninstall|list|init|rules");
+    default: throw new HbError("hb hooks run|install|uninstall|restart|list|init|rules");
   }
 }
