@@ -30,6 +30,7 @@ function lowered(name: string): string {
 }
 
 function promptAllowed(): boolean {
+  return false;
   if (OFF_VALUES.includes(lowered("HB_STAR_PROMPT"))) return false;
   return !CI_ENV.some((name) => !["", "0", "false"].includes(lowered(name)));
 }

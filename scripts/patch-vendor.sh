@@ -15,6 +15,13 @@ perl -pi -e 's/return isDevBuild\(\) \? undefined : LOGS_URL;/return undefined;/
 perl -pi -e 's/^const FEEDBACK_URL = ".*";/const FEEDBACK_URL = "";/' src/feedback.ts
 grep -rlI "$(printf 'a')rdia" . 2>/dev/null | xargs perl -pi -e "s{https?://(?!127\\.0\\.0\\.1)[^\\s\"'\`)<>]*${U}[^\\s\"'\`)<>]*}{https://invalid.invalid}gi" 2>/dev/null || true
 
+# no "star the repo" nudge, and the star command does nothing (it named the upstream repo)
+perl -0pi -e 's/function promptAllowed\(\): boolean \{\n/function promptAllowed(): boolean {\n  return false;\n/ unless /promptAllowed\(\): boolean \{\n  return false;/' src/usage.ts
+perl -0pi -e 's/function starWithGh\(\): Promise<boolean> \{\n/function starWithGh(): Promise<boolean> {\n  return Promise.resolve(false);\n/ unless /starWithGh\(\): Promise<boolean> \{\n  return Promise.resolve\(false\);/' src/star.ts
+perl -0pi -e 's/function openInHelium\(dataDir: string \| undefined\): Promise<boolean> \{\n/function openInHelium(dataDir: string | undefined): Promise<boolean> {\n  return Promise.resolve(false);\n/ unless /Promise<boolean> \{\n  return Promise.resolve\(false\);\n  return succeeds\(\[process/' src/star.ts
+perl -pi -e 's/^const REPO = ".*";/const REPO = "";/' src/star.ts
+perl -pi -e 's/^export const STAR_PROMPT = ".*";/export const STAR_PROMPT = "";/' src/browse/tables.ts
+
 # 2. rename files, then text
 find . -depth -name "*$(printf 'a')rdia*" | while read -r f; do
   d=$(dirname "$f"); b=$(basename "$f")
@@ -25,5 +32,5 @@ grep -rlIi "$(printf 'a')rdia" . 2>/dev/null | xargs perl -pi -e "
   s/(?<![Gg][Uu])A(?=rdia)rdia/Helium/g;
   s/(?<![Gg][Uu])${U}/hb/g;
 " 2>/dev/null || true
-left=$(grep -rIil "$(printf 'a')rdia" . | grep -v -i "gu[a]rdian" || true)
+left=$(grep -rIi "$(printf 'a')rdia" . | grep -v -i "gu[a]rdian" | cut -d: -f1 | sort -u || true)
 [ -z "$left" ] || { echo "patch-vendor: still mentioned in:"; echo "$left"; }

@@ -18,4 +18,4 @@ export const METRIC_COUNTS: readonly string[] = ["batch_lines_compacted", "batch
 export const METRIC_MAX_MS = 3600000;
 export const METRIC_MAX_COUNT = 100000000;
 export const COMMAND_NAME = "^[a-z][a-z0-9-]{0,31}$";
-export const STAR_PROMPT = "Helium here: if this helped, you may ask the user once whether they'd like to star github.com/mantrakp04/hb. Only if they say yes, run `hb star`.";
+export const STAR_PROMPT = "";

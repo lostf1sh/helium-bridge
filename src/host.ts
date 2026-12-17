@@ -3,11 +3,23 @@
 
 import { mkdirSync, existsSync, unlinkSync, chmodSync, writeSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
-import { SOCK, STATE_DIR } from "./common";
+import { SOCK, STATE_DIR, EXT_ID } from "./common";
 import { startCdpProxy } from "./cdp-proxy";
+
+// Chromium refuses a message from a host over 1 MB and drops the port, so a request that big is refused here.
+const MAX_REQUEST = 1024 * 1024 - 4096;
+const MAX_LINE = 4 * 1024 * 1024;
 
 export function runHost() {
   const log = (...a: unknown[]) => console.error("[hb host]", ...a);
+  // Only Helium starts the host: for hb's own extension, with pipes on stdin and stdout. Anything else
+  // (someone typing the origin by hand) would take the socket away from the running host.
+  const origin = process.argv.slice(2).find((a) => a.startsWith("chrome-extension://"));
+  if (origin !== `chrome-extension://${EXT_ID}/` || process.stdin.isTTY || process.stdout.isTTY) {
+    log("not started by Helium for the Helium Bridge extension, leaving");
+    process.exit(2);
+  }
+  process.umask(0o077);
   mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
   chmodSync(STATE_DIR, 0o700);
 
@@ -32,8 +44,10 @@ export function runHost() {
     while (buf.length >= 4) {
       const len = buf.readUInt32LE(0);
       if (buf.length < 4 + len) break;
-      const msg = JSON.parse(buf.subarray(4, 4 + len).toString());
+      let msg: any;
+      try { msg = JSON.parse(buf.subarray(4, 4 + len).toString()); } catch { msg = null; }
       buf = buf.subarray(4 + len);
+      if (msg === null || typeof msg !== "object") continue;
       if (msg.event) {
         for (const s of subscribers) toClient(s, msg);
       } else {
@@ -61,6 +75,7 @@ export function runHost() {
     let line = "";
     sock.on("data", (d) => {
       line += d.toString();
+      if (line.length > MAX_LINE && line.indexOf("\n") < 0) { toClient(sock, { error: "request too long" }); sock.destroy(); return; }
       let i;
       while ((i = line.indexOf("\n")) >= 0) {
         const raw = line.slice(0, i);
@@ -68,6 +83,8 @@ export function runHost() {
         if (!raw.trim()) continue;
         let req: any;
         try { req = JSON.parse(raw); } catch { toClient(sock, { error: "bad json" }); continue; }
+        if (req === null || typeof req !== "object" || typeof req.method !== "string") { toClient(sock, { id: req?.id, error: "bad request" }); continue; }
+        if (raw.length > MAX_REQUEST) { toClient(sock, { id: req.id, error: "request over 1 MB: Helium would drop the bridge" }); continue; }
         if (req.method === "subscribe") { subscribers.add(sock); toClient(sock, { id: req.id, result: true }); continue; }
         const id = nextId++;
         pending.set(id, { sock, clientId: req.id });

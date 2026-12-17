@@ -4,7 +4,7 @@ import { Float, type JsonObject } from "./json.ts";
 import { which } from "./scripts/build.ts";
 import { locked, recordingHome } from "./usage-store.ts";
 
-const REPO = "mantrakp04/hb";
+const REPO = "";
 const URL = `https://github.com/${REPO}`;
 const SESSION = "hb-star";
 const GH_TIMEOUT_S = 20;
@@ -20,6 +20,7 @@ async function succeeds(argv: string[], timeout: number, env?: Record<string, st
 }
 
 function starWithGh(): Promise<boolean> {
+  return Promise.resolve(false);
   const gh = which("gh");
   if (!gh) return Promise.resolve(false);
   const env: Record<string, string> = { ...(process.env as Record<string, string>), GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" };
@@ -27,6 +28,7 @@ function starWithGh(): Promise<boolean> {
 }
 
 function openInHelium(dataDir: string | undefined): Promise<boolean> {
+  return Promise.resolve(false);
   return succeeds([process.execPath, ...(dataDir ? ["--data-dir", dataDir] : []), "browse", "--session", SESSION, "open", URL, "--show"], BROWSE_TIMEOUT_S);
 }
 

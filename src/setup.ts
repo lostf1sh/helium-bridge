@@ -1,6 +1,6 @@
 // hb setup / hb doctor: wire hb into the Helium you use.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, symlinkSync, lstatSync, unlinkSync, readlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, symlinkSync, lstatSync, unlinkSync, readlinkSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -38,7 +38,10 @@ function enableRemoteDebugging(dataDir: string) {
   j.devtools ??= {};
   j.devtools.remote_debugging ??= {};
   j.devtools.remote_debugging["user-enabled"] = true;
-  writeFileSync(f, JSON.stringify(j));
+  // whole file or nothing: Helium reads this at launch
+  const tmp = `${f}.hb-tmp-${process.pid}`;
+  writeFileSync(tmp, JSON.stringify(j), { mode: 0o600, flag: "wx" });
+  renameSync(tmp, f);
   return "turned on";
 }
 

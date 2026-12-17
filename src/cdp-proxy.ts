@@ -6,9 +6,9 @@
 //  - browser-level events, and events of sessions nobody claimed, go to every client
 // Clients connect to ws://127.0.0.1:<port>/devtools/browser/<token>, written to cdp.json (0600).
 
-import { existsSync, readFileSync, writeFileSync, unlinkSync, chmodSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, unlinkSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { ServerWebSocket } from "bun";
 import { HELIUM_DATA, STATE_DIR } from "./common";
 
@@ -26,6 +26,12 @@ export function startCdpProxy(log: (...a: unknown[]) => void) {
   let upstream: WebSocket | null = null;
   let connecting: Promise<WebSocket> | null = null;
   const queue: string[] = [];
+  const MAX_QUEUE = 2000; // commands held while Helium waits for the user to allow the connection
+  const wanted = Buffer.from(`/devtools/browser/${token}`);
+  const rightPath = (path: string) => {
+    const got = Buffer.from(path);
+    return got.length === wanted.length && timingSafeEqual(got, wanted);
+  };
 
   const endpoint = () => {
     const f = join(HELIUM_DATA, "DevToolsActivePort");
@@ -101,8 +107,12 @@ export function startCdpProxy(log: (...a: unknown[]) => void) {
     hostname: "127.0.0.1",
     port: 0,
     fetch(req, srv) {
-      const u = new URL(req.url);
-      if (u.pathname !== `/devtools/browser/${token}`) return new Response("not found", { status: 404 });
+      // Only local programs: a browser always sends Origin on a WebSocket, hb's clients never do, and the Host
+      // must be this loopback address (so a rebound DNS name doesn't work either). Then the token.
+      if (req.headers.get("origin") !== null) return new Response("forbidden", { status: 403 });
+      const host = req.headers.get("host");
+      if (host !== `127.0.0.1:${srv.port}` && host !== `localhost:${srv.port}`) return new Response("forbidden", { status: 403 });
+      if (!rightPath(new URL(req.url).pathname)) return new Response("not found", { status: 404 });
       if (srv.upgrade(req, { data: { id: nextClient++ } })) return undefined;
       return new Response("upgrade required", { status: 426 });
     },
@@ -115,11 +125,15 @@ export function startCdpProxy(log: (...a: unknown[]) => void) {
       message(ws, raw) {
         let msg: any;
         try { msg = JSON.parse(String(raw)); } catch { return; }
+        if (msg === null || typeof msg !== "object") return;
         const gid = nextId++;
         pending.set(gid, { client: ws.data.id, id: msg.id, method: msg.method });
         const out = JSON.stringify({ ...msg, id: gid });
         if (upstream && upstream.readyState === WebSocket.OPEN) upstream.send(out);
-        else { queue.push(out); connectUpstream().catch(() => {}); }
+        else if (queue.length >= MAX_QUEUE) {
+          pending.delete(gid);
+          try { ws.send(JSON.stringify({ id: msg.id, error: { code: -32000, message: "Helium hasn't allowed the DevTools connection yet" } })); } catch {}
+        } else { queue.push(out); connectUpstream().catch(() => {}); }
       },
       close(ws) {
         clients.delete(ws.data.id);
@@ -136,8 +150,11 @@ export function startCdpProxy(log: (...a: unknown[]) => void) {
   });
 
   const url = `ws://127.0.0.1:${server.port}/devtools/browser/${token}`;
-  writeFileSync(CDP_FILE, JSON.stringify({ ws: url, pid: process.pid }) + "\n", { mode: 0o600 });
-  chmodSync(CDP_FILE, 0o600);
+  // private from its first byte: written 0600 under a new name, then moved into place
+  const tmp = `${CDP_FILE}.${process.pid}.tmp`;
+  try { unlinkSync(tmp); } catch {}
+  writeFileSync(tmp, JSON.stringify({ ws: url, pid: process.pid }) + "\n", { mode: 0o600, flag: "wx" });
+  renameSync(tmp, CDP_FILE);
   log("cdp proxy on", `127.0.0.1:${server.port}`);
   // Connect now, so Helium's "allow remote debugging" question comes when Helium opens, not mid-task.
   connectUpstream().catch((e) => log("cdp:", e.message));

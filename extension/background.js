@@ -179,11 +179,18 @@ const methods = {
 
 // ---------- more methods ----------
 
+// Only files hb wrote into userscripts/ are ever injected, never the extension's own code.
+function userscriptFile(file) {
+  if (!/^userscripts\/[A-Za-z0-9_]+\.js$/.test(String(file))) throw new Error(`not a userscript file: ${file}`);
+  return file;
+}
+
 Object.assign(methods, {
   "tabs.pinned": async () => (await chrome.tabs.query({ pinned: true })).map(tabView),
 
   // Userscripts: files live in extension/userscripts/, hb writes them and sends the registry.
   "scripts.sync": async ({ scripts = [] }) => {
+    scripts.forEach((s) => userscriptFile(s.file));
     const old = await chrome.scripting.getRegisteredContentScripts();
     const ours = old.filter((s) => s.id.startsWith("us_")).map((s) => s.id);
     if (ours.length) await chrome.scripting.unregisterContentScripts({ ids: ours });
@@ -197,6 +204,7 @@ Object.assign(methods, {
   },
   "scripts.registered": async () => chrome.scripting.getRegisteredContentScripts(),
   "scripts.inject": async ({ tab, file, world = "MAIN" }) => {
+    userscriptFile(file);
     const tabId = await resolveTab(tab);
     await chrome.scripting.executeScript({ target: { tabId, allFrames: false }, files: [file], world });
     return { injected: true, tabId };

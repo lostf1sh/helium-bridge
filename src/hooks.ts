@@ -115,8 +115,17 @@ const EXAMPLE = {
   ],
 };
 
+// hooks.json names programs hb runs as you, so it must be yours alone to write.
+function checkOwnership(path: string) {
+  const st = statSync(path);
+  if (process.getuid && st.uid !== process.getuid()) throw new HbError(`${path} belongs to another user, not loading it`);
+  if (st.mode & 0o022) throw new HbError(`${path} can be written by others (chmod go-w "${path}"), not loading it`);
+}
+
 function loadHooks(): Hook[] {
   if (!existsSync(HOOKS_FILE)) return [];
+  checkOwnership(CONFIG_DIR);
+  checkOwnership(HOOKS_FILE);
   const j = JSON.parse(readFileSync(HOOKS_FILE, "utf8"));
   if (!Array.isArray(j.hooks)) throw new HbError(`${HOOKS_FILE}: "hooks" must be a list`);
   for (const h of j.hooks) {
@@ -175,7 +184,7 @@ function runHooks() {
     process.stderr.write(line);
     try {
       if (existsSync(LOG) && statSync(LOG).size > 5e6) renameSync(LOG, LOG + ".1");
-      appendFileSync(LOG, line);
+      appendFileSync(LOG, line, { mode: 0o600 });
     } catch {}
   };
   const run = makeRunner(log);
@@ -257,17 +266,19 @@ function runHooks() {
   });
 }
 
+const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 function install() {
   mkdirSync(join(homedir(), "Library/LaunchAgents"), { recursive: true });
   writeFileSync(PLIST, `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>${AGENT}</string>
-  <key>ProgramArguments</key><array><string>${SELF}</string><string>hooks</string><string>run</string></array>
+  <key>ProgramArguments</key><array><string>${xml(SELF)}</string><string>hooks</string><string>run</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardErrorPath</key><string>${LOG}</string>
-  <key>StandardOutPath</key><string>${LOG}</string>
+  <key>StandardErrorPath</key><string>${xml(LOG)}</string>
+  <key>StandardOutPath</key><string>${xml(LOG)}</string>
 </dict></plist>
 `);
   const uid = process.getuid!();
@@ -293,8 +304,8 @@ export async function hooksCmd(args: string[]) {
     case "uninstall": return uninstall();
     case "init": {
       if (existsSync(HOOKS_FILE)) throw new HbError(`${HOOKS_FILE} exists`);
-      mkdirSync(CONFIG_DIR, { recursive: true });
-      writeFileSync(HOOKS_FILE, JSON.stringify(EXAMPLE, null, 2) + "\n");
+      mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
+      writeFileSync(HOOKS_FILE, JSON.stringify(EXAMPLE, null, 2) + "\n", { mode: 0o600, flag: "wx" });
       return console.log(HOOKS_FILE);
     }
     case "rules": return console.log(JSON.stringify(await request("rules.list"), null, 2));

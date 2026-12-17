@@ -32,8 +32,15 @@ for p in /Applications/Helium.app "$HOME/Applications/Helium.app"; do [ -d "$p" 
 bun=$(command -v bun 2>/dev/null || true)
 [ -n "$bun" ] || { [ -x "$HOME/.bun/bin/bun" ] && bun=$HOME/.bun/bin/bun; } || true
 if [ -z "$bun" ]; then
-  say "Installing Bun (https://bun.sh) to build hb"
-  curl -fsSL https://bun.sh/install | bash >/dev/null
+  # Bun's installer is a script from the network: never run it without a yes.
+  if [ "${HB_INSTALL_BUN:-}" != 1 ]; then
+    [ -r /dev/tty ] || die "Bun is needed to build hb: install it (https://bun.sh), or run again with HB_INSTALL_BUN=1"
+    printf 'Bun is needed to build hb. Install it now with its official script from https://bun.sh/install? [y/N] '
+    read -r answer </dev/tty
+    case $answer in y|Y|yes) ;; *) die "install Bun (https://bun.sh), then run this again" ;; esac
+  fi
+  say "Installing Bun"
+  curl --proto '=https' --tlsv1.2 -fsSL https://bun.sh/install | bash >/dev/null
   bun=$HOME/.bun/bin/bun
 fi
 command -v cc >/dev/null 2>&1 || die "a C compiler is needed: run xcode-select --install"
