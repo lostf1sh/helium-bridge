@@ -18,18 +18,27 @@ helium=${HELIUM_BIN:-/Applications/Helium.app/Contents/MacOS/Helium}
 keep= filter=
 for a in "$@"; do case $a in --keep) keep=1 ;; *) filter=$a ;; esac; done
 
-tmp=$(mktemp -d)
-tmp=$(cd "$tmp" && pwd -P)
+tmp=$(mktemp -d) || exit 2
+tmp=$(cd "$tmp" && pwd -P) || exit 2
+unset HB_SOCKET
 export HB_HELIUM_DATA="$tmp/profile" HB_STATE_DIR="$tmp/state" HB_CONFIG_DIR="$tmp/config"
-mkdir -p "$HB_HELIUM_DATA" "$HB_STATE_DIR" "$tmp/out"
+mkdir -p "$HB_HELIUM_DATA" "$HB_STATE_DIR" "$tmp/home" "$tmp/out" || exit 2
 port=$((20000 + $$ % 20000))
 site=http://127.0.0.1:$port
 
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$root/tests/site" >/dev/null 2>&1 &
 server=$!
+# setup sees our profile as the default and links ~/.local/bin/hb. Give
+# setup its own home without changing where the browser looks for one.
+HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" \
 "$hb" setup --profile "$HB_HELIUM_DATA" --dev >/dev/null 2>&1
 # headless unless HB_SMOKE_HEADED=1 (a plain debugging port works headless; Helium's own switch doesn't)
 headless=--headless=new
+# A headless test can't answer a system password prompt.
+case $(uname -s) in
+  Darwin) headless="$headless --use-mock-keychain" ;;
+  Linux) headless="$headless --password-store=basic" ;;
+esac
 [ -z "${HB_SMOKE_HEADED:-}" ] || headless=--no-default-browser-check
 "$helium" --user-data-dir="$HB_HELIUM_DATA" --no-first-run --remote-debugging-port=0 $headless \
   --load-extension="$root/extension" about:blank >"$tmp/helium.log" 2>&1 &
