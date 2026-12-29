@@ -5,7 +5,7 @@ import { BrowseError } from "../daemon-errors.ts";
 import { Result } from "../daemon/render.ts";
 import { normalizeUrl } from "../commands/parse.ts";
 import { decode } from "./charset.ts";
-import { type FastResult, type Fetcher, fastRead, type Probe } from "./fastpath.ts";
+import { type FastResult, type Fetcher, fastRead, markdownSibling, type Probe } from "./fastpath.ts";
 import { type HopGuard, UnsafeAddress, UrlCredentials } from "./netguard.ts";
 import { textFromBytes } from "./pdftext.ts";
 import { extractHtml, llmsCandidates, llmsHrefs, llmsLinks, MARKDOWN_TYPES, MAX_BODY, postProcess, sameDocument } from "./readurl.ts";
@@ -443,8 +443,10 @@ export async function nearestLlms(url: string, timeout: number, name = "llms.txt
   return [null, null];
 }
 
-function rstripSlash(text: string): string {
-  return text.replace(/\/+$/u, "");
+// The requested page has already loaded. A missing alternative shouldn't cost us that page.
+function optionalLookup(error: unknown): null {
+  if (error instanceof BrowseError && error.code !== "unsafe_address") return null;
+  throw error;
 }
 
 export function fastResult(url: string, found: FastResult): Result {
@@ -494,21 +496,28 @@ export async function run(given: string, options: ReadOptions, globalOptions: Re
     return result;
   }
   let source = "response";
-  if (!speculative && !MARKDOWN_TYPES.includes(kind) && !options["raw"]) {
-    if (!urlsplit(final).path.endsWith(".md")) {
-      const [mdStatus, mdKind, mdText, mdFinal] = await fetchUrl(`${rstripSlash(final)}.md`, timeout, ACCEPT, "skip", guard);
-      if (mdStatus === 200 && mdText && (MARKDOWN_TYPES.includes(mdKind) || (mdKind === "text/plain" && mdText && !mdText.slice(0, 300).toLowerCase().includes("<html")))) {
-        [status, kind, text, final, source] = [mdStatus, "text/markdown", mdText, mdFinal, "md-suffix"];
+  if (!speculative && !MARKDOWN_TYPES.includes(kind) && !options["raw"] && !urlsplit(final).query) {
+    // Keep /docs/ -> /docs.md, but / must resolve to /index.md on the original host.
+    const page = new URL(final);
+    page.hash = "";
+    page.pathname = page.pathname.replace(/\/+$/u, "");
+    const sibling = markdownSibling(page.href);
+    const probe = (target: string) => fetchUrl(target, timeout, ACCEPT, "skip", guard).catch(optionalLookup);
+    const md = sibling && await probe(sibling);
+    if (md && md[0] === 200) {
+      const [, mdKind, mdText, mdFinal] = md;
+      if (mdText && (MARKDOWN_TYPES.includes(mdKind) || (mdKind === "text/plain" && !mdText.slice(0, 300).toLowerCase().includes("<html")))) {
+        [kind, text, final, source] = ["text/markdown", mdText, mdFinal, "md-suffix"];
       }
     }
     if (!MARKDOWN_TYPES.includes(kind)) {
-      const [llmsSource, llmsText] = await nearestLlms(final, timeout, "llms.txt", guard);
+      const [llmsSource, llmsText] = await nearestLlms(final, timeout, "llms.txt", guard).catch(optionalLookup) ?? [];
       if (llmsText && llmsSource) {
         for (const href of llmsHrefs(llmsText)) {
           const target = urljoin(llmsSource, href);
-          if (sameDocument(target, final)) {
-            const [mdStatus, , mdText, mdFinal, mdBinary] = await fetchUrl(target, timeout, ACCEPT, "skip", guard);
-            if (mdStatus === 200 && mdBinary === undefined && mdText) [status, kind, text, final, source] = [mdStatus, "text/markdown", mdText, mdFinal, "llms.txt"];
+          if (sameDocument(target, page.href)) {
+            const linked = await probe(target);
+            if (linked && linked[0] === 200 && !linked[4] && linked[2]) [kind, text, final, source] = ["text/markdown", linked[2], linked[3], "llms.txt"];
             break;
           }
         }
