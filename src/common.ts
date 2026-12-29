@@ -34,8 +34,8 @@ export function request(method: string, params: unknown = {}, timeoutMs = 30000)
       reject(new HbError(e.code === "ENOENT" || e.code === "ECONNREFUSED" ? NOT_CONNECTED : e.message, 2));
     });
     sock.on("connect", () => sock.write(JSON.stringify({ id: 1, method, params, token: token() }) + "\n"));
-    sock.on("data", (d) => {
-      data += d.toString();
+    sock.setEncoding("utf8").on("data", (chunk) => {
+      data += chunk;
       const i = data.indexOf("\n");
       if (i < 0) return;
       clearTimeout(timer);
@@ -60,8 +60,8 @@ export function subscribe(onEvent: (e: BrowserEvent) => void, opts: { reconnect?
       opts.onState?.("connected");
       sock.write(JSON.stringify({ id: 0, method: "subscribe", token: token() }) + "\n");
     });
-    sock.on("data", (d) => {
-      buf += d.toString();
+    sock.setEncoding("utf8").on("data", (chunk) => {
+      buf += chunk;
       let i;
       while ((i = buf.indexOf("\n")) >= 0) {
         const line = buf.slice(0, i);

@@ -96,8 +96,8 @@ export function runHost() {
   if (!WIN && existsSync(SOCK)) unlinkSync(SOCK);
   const server = createServer((sock) => {
     let line = "";
-    sock.on("data", (d) => {
-      line += d.toString();
+    sock.setEncoding("utf8").on("data", (chunk) => {
+      line += chunk;
       if (line.length > MAX_LINE && line.indexOf("\n") < 0) { toClient(sock, { error: "request too long" }); sock.destroy(); return; }
       let i;
       while ((i = line.indexOf("\n")) >= 0) {
@@ -108,7 +108,7 @@ export function runHost() {
         try { req = JSON.parse(raw); } catch { toClient(sock, { error: "bad json" }); continue; }
         if (req === null || typeof req !== "object" || typeof req.method !== "string") { toClient(sock, { id: req?.id, error: "bad request" }); continue; }
         if (!authorized(req.token)) { toClient(sock, { id: req.id, error: "not authorized (hb and its host disagree on the token: is another hb host running?)" }); continue; }
-        if (raw.length > MAX_REQUEST) { toClient(sock, { id: req.id, error: "request over 1 MB: Helium would drop the bridge" }); continue; }
+        if (Buffer.byteLength(raw) > MAX_REQUEST) { toClient(sock, { id: req.id, error: "request over 1 MB: Helium would drop the bridge" }); continue; }
         if (req.method === "subscribe") { subscribers.add(sock); toClient(sock, { id: req.id, result: true }); continue; }
         const id = nextId++;
         pending.set(id, { sock, clientId: req.id });

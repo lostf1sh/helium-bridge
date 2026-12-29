@@ -47,8 +47,8 @@ function hb() {
   const lines: Msg[] = [];
   const waiters: ((m: Msg) => void)[] = [];
   let buf = "";
-  sock.on("data", (d) => {
-    buf += d.toString();
+  sock.setEncoding("utf8").on("data", (chunk) => {
+    buf += chunk;
     let i;
     while ((i = buf.indexOf("\n")) >= 0) {
       const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
@@ -102,6 +102,20 @@ describe("the native host", () => {
     c.sock.end();
   });
 
+  test("keeps a character split across two socket reads", async () => {
+    const c = hb();
+    const title = "مسقط 🌙";
+    const line = Buffer.from(JSON.stringify({ id: 2, method: "echo", params: { title }, token }) + "\n");
+    const cut = line.indexOf("🌙") + 2;
+    // Wait for a reply on the same socket so the host has read the partial line.
+    const ping = Buffer.from(JSON.stringify({ id: 1, method: "ping", token }) + "\n");
+    c.sock.write(Buffer.concat([ping, line.subarray(0, cut)]));
+    expect((await c.next())?.id).toBe(1);
+    c.sock.write(line.subarray(cut));
+    expect((await c.next())?.result.with.title).toBe(title);
+    c.sock.end();
+  });
+
   test("refuses a request without the token, and one with a wrong token", async () => {
     const c = hb();
     c.send({ id: 1, method: "tabs.list" });
@@ -116,8 +130,10 @@ describe("the native host", () => {
     const c = hb();
     c.send({ id: 1, method: "tabs.open", params: { url: "x".repeat(1_100_000) }, token });
     expect((await c.next(5000))!.error).toContain("1 MB");
-    c.send({ id: 2, method: "ping", token });
-    expect(await c.next()).toEqual({ id: 2, result: { did: "ping", with: {} } });
+    c.send({ id: 2, method: "eval", params: { expression: "م".repeat(530_000) }, token });
+    expect((await c.next(5000))!.error).toContain("1 MB");
+    c.send({ id: 3, method: "ping", token });
+    expect(await c.next()).toEqual({ id: 3, result: { did: "ping", with: {} } });
     c.sock.end();
   });
 
